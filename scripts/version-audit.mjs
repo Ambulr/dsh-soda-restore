@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+/**
+ * version-audit.mjs — 作品版本对账（2026-11-30）
+ *
+ * 由头：主人问「更新 skill 那些成果有记录版本号同步更新吗」。
+ * 查下来 jd / jd-lookup 升了代码，作品卡与台账还停在 1.0.0；
+ * 另外 douyin-panel / browser / dsh-restore / todo-nag / 拆件人 也有同样的滞后。
+ *
+ * 判据（《作品台账》规则第 12 条）：**最近更新取该目录最后一次 git 提交**。
+ * 所以对三处：台账表格 / 各作品目录的 作品卡.md / git log -1。
+ *
+ * 「版本」列允许带括号说明（如 `1.0.0（skill 内容 v3）`），比较时去掉括号。
+ *
+ * 用法：node version-audit.mjs [--json]
+ * 退出码：0 = 全部一致；1 = 有对不上的（selfcheck 会把它标红）
+ */
+import { existsSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+
+const WORK = (process.env.SODA_WORK || process.cwd())
+const JSON_OUT = process.argv.includes('--json')
+
+const ledgerPath = `${WORK}\\项目\\作品台账.md`
+if (!existsSync(ledgerPath)) {
+  console.log('❌ 找不到作品台账：' + ledgerPath)
+  process.exit(1)
+}
+
+const rows = []
+let section = ''
+for (const line of readFileSync(ledgerPath, 'utf8').split(/\r?\n/)) {
+  if (/^## /.test(line)) { section = line.replace(/^## /, '').trim(); continue }
+  if (!line.trim().startsWith('|')) continue
+  const c = line.split('|').slice(1, -1).map((s) => s.trim())
+  if (c.length < 6) continue
+  if (c[0] === '作品' || /^:?-{3,}/.test(c[0])) continue
+  rows.push({ section, name: c[0], version: c[2], updated: c[3], store: c[5] })
+}
+
+const norm = (s) => (s || '').replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '').trim()
+
+function storeDir(store) {
+  const m = store.match(/`(已成型|在研|其他)\/([^`]+)`/)
+  if (!m) return null
+  const rel = `${m[1]}/${m[2].replace(/\/+$/, '')}`
+  return { rel, abs: `${WORK}\\项目\\${rel.replace(/\//g, '\\')}` }
+}
+
+/**
+ * 该目录最后一次「内容」提交。
+ *
+ * ⚠️ 必须排除 `作品卡.md` 本身（2026-11-30 第一次跑就撞上自指）：
+ * 作品卡是台账的镜像，不是作品内容。只改作品卡的那次提交如果算进来，
+ * git 日期就永远比台账新一天 —— 这台账自己就没法收敛。
+ */
+function lastCommit(dir) {
+  const p = dir.replace(/\\/g, '/')
+  try {
+    return execFileSync('git', ['log', '-1', '--format=%ad', '--date=short', '--', p, ':(exclude)' + p + '/作品卡.md'], {
+      cwd: WORK, encoding: 'utf8',
+    }).trim()
+  } catch {
+    return ''
+  }
+}
+
+const result = []
+for (const r of rows) {
+  const sd = storeDir(r.store)
+  const rec = { name: r.name, section: r.section, ledgerVersion: r.version, ledgerUpdated: r.updated, status: 'OK' }
+  if (!sd) { rec.note = '存放列未解析'; rec.status = '无法解析'; result.push(rec); continue }
+  rec.dir = sd.rel
+  rec.gitDate = lastCommit(sd.abs)
+  const cardPath = sd.abs + '\\作品卡.md'
+  if (existsSync(cardPath)) {
+    const t = readFileSync(cardPath, 'utf8')
+    const v = t.match(/\|\s*版本\s*\|\s*([^|\r\n]+)\|/)
+    const u = t.match(/\|\s*最近更新\s*\|\s*([^|\r\n]+)\|/)
+    rec.cardVersion = v ? v[1].trim() : ''
+    rec.cardUpdated = u ? u[1].trim() : ''
+  } else rec.note = '无作品卡'
+
+  const problems = []
+  if (rec.cardVersion && norm(rec.cardVersion) !== norm(rec.ledgerVersion)) problems.push('版本不一致')
+  if (rec.cardUpdated && rec.cardUpdated !== rec.ledgerUpdated) problems.push('日期不一致')
+  if (rec.gitDate && rec.gitDate > rec.ledgerUpdated) problems.push('git 比台账新')
+  if (problems.length) rec.status = problems.join(' / ')
+  result.push(rec)
+}
+
+const bad = result.filter((r) => r.status !== 'OK')
+
+if (JSON_OUT) {
+  console.log(JSON.stringify({ total: result.length, bad: bad.length, rows: result }, null, 2))
+} else if (bad.length === 0) {
+  console.log(`✅ ${result.length} 行作品版本 / 日期 / git 提交三处全部一致`)
+} else {
+  console.log(`❌ ${result.length} 行里 ${bad.length} 行对不上：`)
+  for (const r of bad) {
+    console.log(`  [${r.status}] ${r.name}（${r.dir || r.note}）`)
+    console.log(`     台账 v${r.ledgerVersion} ${r.ledgerUpdated} | 卡片 v${r.cardVersion || '?'} ${r.cardUpdated || '?'} | git ${r.gitDate || '?'}`)
+  }
+  console.log('\n修法：把《作品台账》与作品目录里的 `作品卡.md` 的版本 / 最近更新对齐到 git 最后一次提交。')
+}
+
+process.exit(bad.length === 0 ? 0 : 1)

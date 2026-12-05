@@ -1,0 +1,106 @@
+// path-audit.mjs — 扫工作区代码文件里写死的 Z: 绝对路径，报出「父目录都不存在」的那些
+//
+// 由来（2026-11-29）：2026-11-27 把 `项目/` 重构成 `已成型/在研/其他` 之后，
+// douyin 40 个脚本（52 处）和 毕设 13 个采集脚本的 import 全还指着旧路径。
+// 前一批是「跑起来静默写到工作区根下」，后一批是「一跑就 ERR_MODULE_NOT_FOUND」。
+// 两次都是靠人偶然撞见 —— 这个脚本把它们一次扫出来。
+//
+// 判据只看**父目录**：文件本身可能是运行时生成的（`临时/`、`shots/`、`media/` 下的产物），
+// 父目录还在就不算断；父目录都没了，那这条路径一定指不到东西。
+//
+// 用法: node path-audit.mjs [目录，默认 Z:\work] [--all]
+//   默认跳过 `临时/` 下的一次性脚本（那里全是历史实验，断路径是常态，扫了会淹没真问题）
+//   `--all` 才连临时一起看
+import fs from 'node:fs';
+import path from 'node:path';
+
+const args = process.argv.slice(2);
+const includeTemp = args.includes('--all');
+const ROOT = args.find((a) => !a.startsWith('--')) || process.env.SODA_WORK || process.cwd();
+// 工作区里的绝对路径判定：ROOT 转成转义正则；别的盘、别的工作区不归这次检查管
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const rootRe = new RegExp('^' + escRe(ROOT) + '[\\\\/]', 'i');
+const tempPrefix = (ROOT + path.sep + '临时' + path.sep).toLowerCase();
+const EXTS = /\.(mjs|js|cjs|ps1|py)$/;
+// 这些目录里的东西要么是第三方、要么是运行时产物、要么是历史快照，扫了全是噪音
+// 2026-11-29 首跑超时 2 分钟：fanqie-dl 自带 .git + 上千文件，备份/ 844 个文件，
+// wechat-reader 底下还有 606 MB 解密数据 —— 全跳掉之后几秒就完了。
+const SKIP_DIR = /^(node_modules|\.git|shots|media|profile|profile-ling|_moved|publish|工具|备份|_backup|fanqie-dl|\.venv|venv|dist|build|__pycache__)$/;
+
+function walk(dir, out = []) {
+  let ents;
+  try {
+    ents = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const ent of ents) {
+    const p = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      if (SKIP_DIR.test(ent.name)) continue;
+      walk(p, out);
+    } else if (EXTS.test(ent.name)) {
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+// 盘符开头的绝对路径：任意盘（C: / D: / Z: …），1~2 个斜杠或反斜杠再接路径字符（含中文）。
+// 不跨引号/空白/括号。
+const RE = /[A-Za-z]:[\\/]{1,2}[A-Za-z0-9_.\-\\/\u4e00-\u9fa5]+/g;
+
+const files = walk(ROOT);
+const broken = [];
+
+for (const f of files) {
+  if (!includeTemp && /(^|[\\/])临时[\\/]/.test(f)) continue;
+  let src;
+  try {
+    src = fs.readFileSync(f, 'utf8');
+  } catch {
+    continue;
+  }
+  const lines = src.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!/[A-Za-z]:/.test(line)) continue;
+    RE.lastIndex = 0;
+    let m;
+    while ((m = RE.exec(line))) {
+      // 把源码里的双反斜杠压成单反斜杠，正斜杠统一成反斜杠
+      const raw = m[0].replace(/[\\/]{1,2}/g, '\\');
+      if (!/^[A-Za-z]:\\/.test(raw) || raw.length < 8) continue;
+      // 只关心工作区里的路径（ROOT 以外的不归这次检查管）
+      if (!rootRe.test(raw)) continue;
+      // `临时/` 下的路径不报：那里本来随时会被清空，数据目录没了是常态不是 bug。
+      // 真要在那个目录写东西的脚本，应该自己 mkdir（毕设那四个就是这么处理的梗）。
+      if (raw.toLowerCase().startsWith(tempPrefix)) continue;
+      const parent = path.dirname(raw);
+      if (!fs.existsSync(parent)) {
+        broken.push({ file: path.relative(ROOT, f), line: i + 1, p: raw, parent });
+      }
+    }
+  }
+}
+
+if (!broken.length) {
+  console.log(`扫了 ${files.length} 个代码文件，父目录不存在的路径：0 条 ✅`);
+  process.exit(0);
+}
+
+// 同一个父目录只报一次，免得一个断目录刷屏
+const seen = new Map();
+for (const b of broken) {
+  if (!seen.has(b.parent)) seen.set(b.parent, []);
+  seen.get(b.parent).push(b);
+}
+
+console.log(`扫了 ${files.length} 个代码文件，发现 ${seen.size} 个断掉的父目录（共 ${broken.length} 处引用）：\n`);
+for (const [parent, list] of seen) {
+  console.log(`✗ 父目录不存在: ${parent}`);
+  for (const b of list.slice(0, 6)) console.log(`    ${b.file}:${b.line}  ${b.p}`);
+  if (list.length > 6) console.log(`    ……另有 ${list.length - 6} 处`);
+  console.log('');
+}
+process.exit(1);
