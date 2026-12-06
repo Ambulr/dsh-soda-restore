@@ -130,6 +130,12 @@ function radarCheck() {
 }
 
 /** 把一条事件说成人话；跟插件里 describeEvent 保持一致 */
+/** 标题太长会把一条通知撑满屏，截一下 */
+function shortTitle(t) {
+  const one = String(t || '').replace(/\s+/g, ' ').trim()
+  return one.length > 56 ? one.slice(0, 56) + '…' : one
+}
+
 function describeMarketEvent(e) {
   const type = e.type || e.kind || ''
   switch (type) {
@@ -147,8 +153,8 @@ function describeMarketEvent(e) {
       if (e.todayStars) parts.push('今天 ' + e.todayStars)
       return parts.join('，') + '（现在 ' + (e.to || 0) + '）'
     }
-    case 'issue': return '新 issue' + (e.title ? '：' + e.title : '')
-    case 'new-pr': return '新 PR' + (e.title ? '：' + e.title : '')
+    case 'issue': return '新 issue' + (e.title ? '：' + shortTitle(e.title) : '')
+    case 'new-pr': return '新 PR' + (e.title ? '：' + shortTitle(e.title) : '')
     default: return type || '有变化'
   }
 }
