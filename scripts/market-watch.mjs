@@ -16,7 +16,7 @@
  * 退出码恒为 0 —— 这条只负责提醒，不阻塞 selfcheck。
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -47,6 +47,110 @@ function hoursSince(iso) {
 
 function prList(items) {
   return items.map((it) => '#' + it.pr).join('、')
+}
+
+/**
+ * 2026-12-07：市场雷达（Cloudflare Worker + 本地落盘）这一层。
+ *
+ * 分工：Worker 在云上每 10 分钟筛一次 PR/CI，radar-pull.mjs 每小时把结果落成
+ * `项目/在研/dsh-market-radar/状态.json`；这里每轮开工读它 —— 有变化就喊一声，
+ * 超过 60 分钟没拉就先顺手拉一次（wrangler 3–5 秒，只在到点时跑）。
+ */
+function radarCheck() {
+  // 2026-12-07：开关统一到插件的配置文件，market-watch 只读它的 marketWatch 字段，
+  // 不再自己决定报不报 —— 设置页里关掉，这里就静默。
+  const cfgFile = join(process.env.DSH_HOME || join(process.env.USERPROFILE || process.env.HOME || '', '.dsh'), 'dsh-market-radar.json')
+  try {
+    const cfg = JSON.parse(readFileSync(cfgFile, 'utf8'))
+    // 开关关掉就静默
+    if (cfg && cfg.marketWatch === false) return
+    // 纯本地模式（source=local）：插件自己查 GitHub，云端这条线整个不用跑，
+    // 既不触发采集也不消费队列 —— 切模式后这里要跟着停，否则就是白烧 wrangler。
+    if (cfg && cfg.source === 'local') return
+  } catch { /* 没有配置文件：按默认，不碰云端那条线 */ return }
+
+  const dir = join(HERE, '..', '..', '..', '在研', 'dsh-market-radar')
+  const file = join(dir, '状态.json')
+  const pull = join(dir, 'scripts', 'radar-pull.mjs')
+  if (!existsSync(file)) return
+
+  let doc
+  try { doc = JSON.parse(readFileSync(file, 'utf8')) } catch { return }
+
+  const mins = (Date.now() - Date.parse(doc.pulledAt)) / 60000
+  if (Number.isFinite(mins) && mins > 60 && existsSync(pull)) {
+    try {
+      execFileSync(process.execPath, [pull], { stdio: 'inherit', timeout: 180_000 })
+      doc = JSON.parse(readFileSync(file, 'utf8'))
+    } catch { /* 拉取失败就用手上这份 */ }
+  }
+  if (doc.error) {
+    // 采集挂了要喊，不能静默停摆
+    console.log('⚠️ [市场雷达] 采集失败：%s（上次成功：%s）', doc.error, doc.pulledAt)
+    return
+  }
+
+  // ── 消费待汇报队列 ───────────────────────────────────────────────
+  // 采集端只把变化写进 pending；这里和插件谁先看到谁消费。
+  // 消费 = 从 pending 摘掉 + 追加进 log（带 reportedBy / reportedAt），
+  // 所以同一件事不会被报两遍，历史也留得住。
+  const lockFile = file + '.lock'   // 与 radar-pull / 插件共用同一把状态文件锁
+  try {
+    if (existsSync(lockFile)) {
+      const lt = JSON.parse(readFileSync(lockFile, 'utf8'))
+      if (Date.now() - Number(lt.at || 0) < 30_000) return   // 别人正在写，这轮让给他
+    }
+    writeFileSync(lockFile, JSON.stringify({ at: Date.now(), by: 'market-watch' }), 'utf8')
+  } catch { /* 锁写不了就算了，概率极低 */ }
+
+  try {
+    const pending = Array.isArray(doc.pending) ? doc.pending : []
+    if (!pending.length) return
+
+    const taken = pending.length > 20 ? pending.slice() : pending.slice(0, 8)
+    const stamp = new Date().toISOString()
+    doc.pending = pending.slice(taken.length)
+    doc.log = (Array.isArray(doc.log) ? doc.log : [])
+      .concat(taken.map((e) => ({ ...e, reportedBy: 'market-watch', reportedAt: stamp })))
+      .slice(-200)
+    const tmpFile = file + '.tmp'
+    writeFileSync(tmpFile, JSON.stringify(doc, null, 2) + '\n', 'utf8')
+    renameSync(tmpFile, file)
+
+    console.log('🔔 [市场雷达] %d 条新变化：', taken.length)
+    for (const e of taken) {
+      const head = e.pr ? '#' + e.pr : (e.repo || '')
+      const name = e.what ? '（' + e.what + '）' : ''
+      console.log('     %s %s%s　%s', head, e.repo || '', name, describeMarketEvent(e))
+    }
+    if (doc.pending.length) console.log('     （还有 %d 条排队，下轮再报）', doc.pending.length)
+  } finally {
+    try { unlinkSync(lockFile) } catch {}
+  }
+}
+
+/** 把一条事件说成人话；跟插件里 describeEvent 保持一致 */
+function describeMarketEvent(e) {
+  const type = e.type || e.kind || ''
+  switch (type) {
+    case 'merged': return '已合并'
+    case 'closed': return '被关闭'
+    case 'ci-failure': return 'CI 挂了'
+    case 'comment': return e.n ? e.n + ' 条新评论' : '有新评论'
+    case 'review': return e.n ? e.n + ' 条新 review' : '有新 review'
+    case 'inline-comment': return e.n ? e.n + ' 条行内批注' : '有新行内批注'
+    case 'labels': return '标签变了'
+    case 'push': return '推了新提交'
+    case 'star': {
+      const parts = ['star 新增 ' + (e.diff || 1) + ' 个']
+      if (e.weekTotal) parts.push('本周累计 ' + e.weekTotal)
+      if (e.todayStars) parts.push('今天 ' + e.todayStars)
+      return parts.join('，') + '（现在 ' + (e.to || 0) + '）'
+    }
+    case 'issue': return '新 issue' + (e.title ? '：' + e.title : '')
+    case 'new-pr': return '新 PR' + (e.title ? '：' + e.title : '')
+    default: return type || '有变化'
+  }
 }
 
 function stamp(state) {
@@ -126,10 +230,11 @@ if (args.includes('--stamp')) {
 } else if (!state.items.length) {
   console.log('没有在跟的 PR（用 --add 加一条）')
 } else {
+  radarCheck()
   const h = hoursSince(state.lastCheckedAt)
   if (h >= state.everyHours) {
     console.log(
-      '⏰ [市场关注] 距上次检查 %s：%d 个 PR 待看（%s）→ node scripts/market-watch.mjs --query，看完 --stamp',
+      '⏰ [市场关注] 距上次检查 %s：%d 个 PR 待看（%s）→ node 项目/已成型/dsh-restore/scripts/market-watch.mjs --query，看完 --stamp',
       h === Infinity ? '从未查过' : h.toFixed(1) + 'h',
       state.items.length,
       prList(state.items),
