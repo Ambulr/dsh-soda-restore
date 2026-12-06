@@ -12,7 +12,7 @@
  *   node 项目/已成型/dsh-restore/scripts/selfcheck.mjs --quiet  # 只报失败项
  * 退出码：0 = 全过，1 = 有需要看的
  */
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,6 +34,9 @@ const steps = [
   // 2026-11-30 加：改了代码却忘更作品卡 / 台账，版本号就停在旧值。
   // 判据用台账自己写的「最近更新取该目录最后一次 git 提交」，三处对账。
   { name: '版本对账', script: 'version-audit.mjs', fast: true },
+  // 2026-12-07 加：发布仓版本落后。dsh-soda-restore 停在 1.5.1、作品已经 1.7.2 两周没人发现；
+  // 判据：台账里带 github.com/Ambulr/<repo> 的行 → Z:\publish\<repo> 读版本，不一致就报。
+  { name: '发布仓对账', script: 'publish-audit.mjs', fast: true },
   // 2026-12-05 加：社区插件市场的 PR 审核进度。主人要求「会话开始检测时间超过 6 小时查一下」，
   // 选了挂进开工机制这条路 —— 不新增定时任务，靠每轮开工的 selfcheck 提醒。
   // 恒退出 0，只在超 6 小时时打印 ⏰ 行，不阻塞。
@@ -41,12 +44,28 @@ const steps = [
   { name: '口癖扫描', script: 'scan-slop.mjs', args: ['--dist'], fast: false },
 ]
 
+/**
+ * 跑一个检查脚本（异步，方便并行）。
+ * 2026-12-07：顺序跑 4.8s 里有大半是等在单个检查上，改并行收集输出。
+ */
 function run(cmd, args) {
-  const r = spawnSync(cmd, args, { cwd: WORK, encoding: 'utf8' })
-  return { code: r.status ?? 1, out: (r.stdout || '') + (r.stderr || '') }
+  return new Promise((resolve) => {
+    const p = spawn(cmd, args, { cwd: WORK })
+    let out = ''
+    p.stdout.on('data', (d) => { out += d })
+    p.stderr.on('data', (d) => { out += d })
+    p.on('error', (e) => resolve({ code: 1, out: out + String(e) }))
+    p.on('close', (code) => resolve({ code: code ?? 1, out }))
+  })
 }
 
-/** 语法检查：把项目里所有 .mjs/.js 过一遍 `node --check`（跳过 node_modules / 浏览器 profile） */
+/**
+ * 语法检查：把项目里所有 .mjs/.js 过一遍 `node --check`（跳过 node_modules / 浏览器 profile）。
+ *
+ * 2026-12-07 改成**增量**：每轮开工都要跑它，但全量 400+ 个文件、每个起一次 node 进程，
+ * 实测吃掉 15 秒 —— 是 selfcheck --fast 里最大的一块，而绝大多数文件根本没动。
+ * 现在按 mtime 缓存（`.syntax-cache.json`），只查新增/改过的；`--full` 强制全量。
+ */
 const SYNTAX_CACHE = join(HERE, '..', '.syntax-cache.json')
 function syntaxCheck() {
   const bad = []
@@ -75,24 +94,36 @@ function syntaxCheck() {
     }
   }
   for (const r of roots) { const p = join(WORK, r); if (existsSync(p)) walk(p) }
-  try { writeFileSync(SYNTAX_CACHE, JSON.stringify(next)) } catch { /* 只读目录就跳过 */ }
+  try { writeFileSync(SYNTAX_CACHE, JSON.stringify(next)) } catch { /* 只读目录就跳过写缓存 */ }
   return { count, skipped, bad }
 }
 
-const results = []
-for (const s of steps) {
-  if (FAST && !s.fast) { results.push({ ...s, code: 0, out: '（--fast 已跳过）', skipped: true }); continue }
+const results = new Array(steps.length)
+async function execOne(s, i) {
+  if (FAST && !s.fast) { results[i] = { ...s, code: 0, out: '（--fast 已跳过）', skipped: true }; return }
   if (s.builtin === 'syntax') {
     const { count, skipped, bad } = syntaxCheck()
     const out = bad.length
       ? bad.map((b) => `❌ ${b.p.replace(WORK + '\\', '')}\n   ${b.err}`).join('\n')
       : `✅ ${count} 个脚本语法全过（本轮机检 ${count - skipped}，缓存命中 ${skipped}）`
-    results.push({ ...s, code: bad.length ? 1 : 0, out })
-    continue
+    results[i] = { ...s, code: bad.length ? 1 : 0, out }
+    return
   }
-  const r = run(NODE, [join(HERE, s.script), ...(s.args || [])])
-  results.push({ ...s, code: r.code, out: r.out.trim() })
+  const r = await run(NODE, [join(HERE, s.script), ...(s.args || [])])
+  results[i] = { ...s, code: r.code, out: r.out.trim() }
 }
+// 分三轮：
+//   A 只读检查并行（memory-audit / 编码 / 路径 / 版本 / 发布仓 / 市场 / 口癖）
+//   B 语法（增量，内部起子进程；放在 A 之后，避免和 A 抢 CPU）
+//   C 会改文件的检查放最后 —— 造坏文件再还原的那种，不能和只读检查并发，
+//     跟别的检查同时跑会让它们读到变异文件（假数据），所以必须最后单独跑
+const indexed = steps.map((s, i) => ({ s, i }))
+const readonly = indexed.filter((x) => !x.s.exclusive && x.s.builtin !== 'syntax')
+const syntaxStep = indexed.filter((x) => x.s.builtin === 'syntax')
+const exclusive = indexed.filter((x) => x.s.exclusive)
+await Promise.all(readonly.map((x) => execOne(x.s, x.i)))
+for (const x of syntaxStep) await execOne(x.s, x.i)
+for (const x of exclusive) await execOne(x.s, x.i)
 
 console.log('=== 自检总览 ===')
 let failed = 0
@@ -106,7 +137,11 @@ for (const r of results) {
     // 体检脚本的汇总行带条数，这里揪出来显示，但不算失败。
     const m = r.out.match(/需要判断 \((\d+)\)/)
     if (m && Number(m[1]) > 0) {
-      console.log(`⚠️  ${r.name}：${m[1]} 条待判断（细节：node scripts/memory-audit.mjs）`)
+      // 2026-12-07：以前只报条数、不报内容，等于「有 3 条自己去看」——
+      // 实际上大多数人不会去看。现在直接把警告行带出来（最多 6 行）。
+      console.log(`⚠️  ${r.name}：${m[1]} 条待判断`)
+      r.out.split('\n').filter((l) => l.trim().startsWith('⚠️')).slice(0, 6)
+        .forEach((l) => console.log('   ' + l.trim().replace(/^⚠️\s*/, '')))
     } else if (!QUIET) {
       console.log(`✅ ${r.name}`)
     }
