@@ -17,6 +17,7 @@ It is the execution layer of [soda-memory-seed](https://github.com/Ambulr/soda-m
 | `check-encoding.mjs` | Encoding checks: UTF-8 / BOM / CRLF; a `.ps1` missing its BOM can be fixed with `--fix` |
 | `path-audit.mjs` | Hard-coded paths: find absolute paths in source that point into the workspace but whose parent directory no longer exists |
 | `version-audit.mjs` | Version reconciliation: check the ledger / work card / last git commit against each other |
+| `publish-audit.mjs` | Publish-repo drift: for every work item with a GitHub URL, compare its version against `\publish\<repo>` |
 | `market-watch.mjs` | Market watch: track PR review progress in the community plugin market and remind after N hours |
 | `memlog.mjs` | Work log: append a timestamped entry to the memory log |
 

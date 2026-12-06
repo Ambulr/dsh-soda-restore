@@ -17,6 +17,7 @@
 | `check-encoding.mjs` | 编码检查：UTF-8 / BOM / CRLF，`.ps1` 缺 BOM 能直接 `--fix` |
 | `path-audit.mjs` | 硬编码路径：扫出源码里指向工作区、但父目录已经不存在的绝对路径 |
 | `version-audit.mjs` | 版本对账：台账 / 作品卡 / git 最后一次提交三处对一遍 |
+| `publish-audit.mjs` | 发布仓对账：台账里带 GitHub 地址的作品 → 对发布目录读版本，不一致就报 |
 | `market-watch.mjs` | 市场跟进：盯社区插件市场的 PR 审核进度，超过设定小时数就提醒 |
 | `memlog.mjs` | 工作日志：往记忆日志追加一条带时间的记录 |
 
