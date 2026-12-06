@@ -329,7 +329,7 @@ const DRIFTS = [
     id: 'junction',
     claim: '三处目录联接完好（.dsh / uv cache / .local）',
     actual: () => {
-      const home = process.env.USERPROFILE ?? 'C:/Users/30959'
+      const home = process.env.USERPROFILE || process.env.HOME || 'C:/Users/Public'
       const list = [
         join(home, '.dsh'),
         join(process.env.LOCALAPPDATA ?? '', 'uv', 'cache'),
