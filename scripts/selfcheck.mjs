@@ -13,7 +13,7 @@
  * 退出码：0 = 全过，1 = 有需要看的
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -21,6 +21,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const WORK = (process.env.SODA_WORK || process.cwd())
 const NODE = process.execPath
 const FAST = process.argv.includes('--fast')
+const FULL = process.argv.includes('--full')   // 2026-12-07：语法检查改成增量，--full 强制全量
 const QUIET = process.argv.includes('--quiet')
 
 const steps = [
@@ -46,11 +47,17 @@ function run(cmd, args) {
 }
 
 /** 语法检查：把项目里所有 .mjs/.js 过一遍 `node --check`（跳过 node_modules / 浏览器 profile） */
+const SYNTAX_CACHE = join(HERE, '..', '.syntax-cache.json')
 function syntaxCheck() {
   const bad = []
   const roots = ['项目', '运维', '临时']
   const skip = /node_modules|\\profile|\\profile-ling|\.git|观星台/
-  let count = 0
+  let cache = {}
+  if (!FULL && existsSync(SYNTAX_CACHE)) {
+    try { cache = JSON.parse(readFileSync(SYNTAX_CACHE, 'utf8')) } catch { cache = {} }
+  }
+  const next = {}
+  let count = 0, skipped = 0
   const walk = (dir) => {
     let entries
     try { entries = readdirSync(dir, { withFileTypes: true }) } catch { return }
@@ -59,22 +66,27 @@ function syntaxCheck() {
       if (e.isDirectory()) { if (!skip.test(p)) walk(p); continue }
       if (!/\.(mjs|js)$/.test(e.name)) continue
       count += 1
+      let mtime = 0
+      try { mtime = statSync(p).mtimeMs } catch { continue }
+      if (cache[p] === mtime) { next[p] = mtime; skipped += 1; continue }
       const r = spawnSync(NODE, ['--check', p], { encoding: 'utf8' })
       if (r.status !== 0) bad.push({ p, err: (r.stderr || '').split('\n').find((l) => /Error|error/.test(l)) || '' })
+      next[p] = mtime
     }
   }
   for (const r of roots) { const p = join(WORK, r); if (existsSync(p)) walk(p) }
-  return { count, bad }
+  try { writeFileSync(SYNTAX_CACHE, JSON.stringify(next)) } catch { /* 只读目录就跳过 */ }
+  return { count, skipped, bad }
 }
 
 const results = []
 for (const s of steps) {
   if (FAST && !s.fast) { results.push({ ...s, code: 0, out: '（--fast 已跳过）', skipped: true }); continue }
   if (s.builtin === 'syntax') {
-    const { count, bad } = syntaxCheck()
+    const { count, skipped, bad } = syntaxCheck()
     const out = bad.length
       ? bad.map((b) => `❌ ${b.p.replace(WORK + '\\', '')}\n   ${b.err}`).join('\n')
-      : `✅ ${count} 个脚本语法全过`
+      : `✅ ${count} 个脚本语法全过（本轮机检 ${count - skipped}，缓存命中 ${skipped}）`
     results.push({ ...s, code: bad.length ? 1 : 0, out })
     continue
   }
