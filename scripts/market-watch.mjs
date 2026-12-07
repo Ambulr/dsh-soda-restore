@@ -53,7 +53,7 @@ function prList(items) {
  * 2026-12-07：市场雷达（Cloudflare Worker + 本地落盘）这一层。
  *
  * 分工：Worker 在云上每 10 分钟筛一次 PR/CI，radar-pull.mjs 每小时把结果落成
- * `项目/在研/dsh-market-radar/状态.json`；这里每轮开工读它 —— 有变化就喊一声，
+ * `项目/已成型\\dsh-market-radar/状态.json`；这里每轮开工读它 —— 有变化就喊一声，
  * 超过 60 分钟没拉就先顺手拉一次（wrangler 3–5 秒，只在到点时跑）。
  */
 function radarCheck() {
