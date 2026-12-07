@@ -19,6 +19,7 @@ It is the execution layer of [soda-memory-seed](https://github.com/Ambulr/soda-m
 | `version-audit.mjs` | Version reconciliation: check the ledger / work card / last git commit against each other |
 | `publish-audit.mjs` | Publish-repo drift: for every work item with a GitHub URL, compare its version against `\publish\<repo>` |
 | `market-watch.mjs` | Market watch: track PR review progress in the community plugin market and remind after N hours |
+| `spin-audit.mjs` | Spin audit: scan recent sessions and flag "执行。" spam, long sleeps, and short-line repetition — read-only |
 | `memlog.mjs` | Work log: append a timestamped entry to the memory log |
 
 ## Usage

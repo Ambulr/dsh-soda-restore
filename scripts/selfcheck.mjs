@@ -41,6 +41,9 @@ const steps = [
   // 选了挂进开工机制这条路 —— 不新增定时任务，靠每轮开工的 selfcheck 提醒。
   // 恒退出 0，只在超 6 小时时打印 ⏰ 行，不阻塞。
   { name: '市场关注', script: 'market-watch.mjs', fast: true },
+  // 2026-12-07 加：空转体检。扫最近 1 天的会话，报「执行。」刷屏 / 长 Sleep；
+  // 恒退出 0，报过的轮次不重复吵（状态在 `.spin-audit.json`）。
+  { name: '空转体检', script: 'spin-audit.mjs', fast: true },
   { name: '口癖扫描', script: 'scan-slop.mjs', args: ['--dist'], fast: false },
 ]
 
