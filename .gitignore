@@ -5,3 +5,6 @@ Thumbs.db
 # 脚本运行时会生成的本地状态
 .housekeeping.json
 .market-watch.json
+
+# 观星台的数据文件（含私人作品清单），发布版不带
+scripts/kg.js
