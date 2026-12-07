@@ -276,12 +276,16 @@ if (JSON_OUT) {
   console.log(JSON.stringify({ scanned, days: ALL ? 'all' : DAYS, findings, fresh: fresh.length }, null, 2))
 } else if (fresh.length) {
   const shortId = (id) => id.replace(/^session-/, '').slice(0, 8)
-  const head = fresh.slice(0, 5)
+  // 全量模式（--all）命中可能上百条（历史会话里短句重复不少），明细只列「重度」：
+  // 重复 ≥100 次 / 密度 >10 / 长等待。轻度的给条数，--json 自己看。
+  const isHeavy = (f) => (f.repeats[0]?.count ?? 0) >= 100 || f.execDensity > 10 || f.sleeps >= 10
+  const shown = (ALL ? fresh.filter(isHeavy) : fresh).slice(0, 10)
+  const head = shown.slice(0, 5)
     .map((f) => `${shortId(f.id)}/${f.turn}（${f.steps} 步/${f.minutes.toFixed(0)} 分/${f.why}）`)
     .join('；')
-  const more = fresh.length > 5 ? ` …等 ${fresh.length} 轮` : ''
+  const more = fresh.length > shown.length ? ` …等 ${fresh.length} 轮` : ''
   console.log(`⏰ [空转体检] ${fresh.length} 轮疑似空转：${head}${more}`)
-  for (const f of fresh) {
+  for (const f of shown) {
     console.log(`   ${f.id} · turn ${f.turn} · ${f.steps} 步 / ${f.minutes.toFixed(1)} 分钟 / 思考 ${f.chars.toLocaleString()} 字`)
     console.log(`     命中：${f.why}｜执行。${f.exec} 次｜Sleep ${f.sleeps} 次（${(f.sleepSec / 60).toFixed(0)} 分钟）｜版本 ${f.versionCount} 个`)
     console.log(`     重复行 top：${f.repeats.slice(0, 3).map((r) => `「${r.phrase}」×${r.count}`).join(' ')}`)
