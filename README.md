@@ -22,6 +22,8 @@ It is the execution layer of [soda-memory-seed](https://github.com/Ambulr/soda-m
 | `spin-audit.mjs` | Spin audit: scan recent sessions and flag "执行。" spam, long sleeps, and short-line repetition — read-only |
 | `memlog.mjs` | Work log: append a timestamped entry to the memory log |
 
+> **Not included**: `wrap-up.mjs` (session wrap-up) and `build-board.mjs` (the star board) both read private memory, so they stay local. The version number still tracks the local one.
+
 ## Usage
 
 ```bash
