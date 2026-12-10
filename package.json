@@ -1,6 +1,6 @@
 {
   "name": "dsh-soda-restore",
-  "version": "1.13.3",
+  "version": "1.14.0",
   "type": "module",
   "description": "DSH 用的记忆与工作区自检工具箱：记忆体检、会话归档 / 总结命名、硬编码路径检查、版本对账、社区市场 PR 跟进 —— 一条 selfcheck 跑全套。",
   "exports": {
