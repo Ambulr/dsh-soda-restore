@@ -39,6 +39,22 @@ for (const line of readFileSync(ledgerPath, 'utf8').split(/\r?\n/)) {
 
 const norm = (s) => (s || '').replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '').trim()
 
+/**
+ * 观星台图谱的 KG_TABLE 也算一处（2026-12-07 加）。
+ * 由头：升到 1.7.1 时图谱里 dsh-restore 还挂着 1.5.5，三处对账却全绿 —— 因为压根没查它。
+ * 现在把 kg.js 里的版本也捞出来比，掉版本当场报。
+ */
+const kgPath = `${WORK}\\项目\\已成型\\dsh-restore\\scripts\\kg.js`
+const kgVersions = {}
+if (existsSync(kgPath)) {
+  for (const line of readFileSync(kgPath, 'utf8').split(/\r?\n/)) {
+    if (!line.trim().startsWith("['")) continue
+    const nm = line.match(/^\s*\['[^']+', '([^']+)'/)
+    const vm = line.match(/'([^']*)', (\d+), '([^']*)'/)
+    if (nm && vm) kgVersions[nm[1]] = vm[3]
+  }
+}
+
 function storeDir(store) {
   const m = store.match(/`(已成型|在研|其他)\/([^`]+)`/)
   if (!m) return null
@@ -52,11 +68,16 @@ function storeDir(store) {
  * ⚠️ 必须排除 `作品卡.md` 本身（2026-11-30 第一次跑就撞上自指）：
  * 作品卡是台账的镜像，不是作品内容。只改作品卡的那次提交如果算进来，
  * git 日期就永远比台账新一天 —— 这台账自己就没法收敛。
+ *
+ * ⚠️ 也排除 `_*.mjs`（2026-12-10 加）：番茄上传脚本和起 Edge 的临时脚本曾被误放进
+ * `已成型/browser/`（_edit_*.mjs、_boot.mjs），每次重传都把 browser 的「最近更新」顶到当天。
+ * 它们是一次性工具、不是作品内容；已挪去 `在研/拆件人/scripts/upload/`，
+ * 这里排掉历史残留，否则移动提交（删除）还会再触达一次。
  */
 function lastCommit(dir) {
   const p = dir.replace(/\\/g, '/')
   try {
-    return execFileSync('git', ['log', '-1', '--format=%ad', '--date=short', '--', p, ':(exclude)' + p + '/作品卡.md'], {
+    return execFileSync('git', ['log', '-1', '--format=%ad', '--date=short', '--', p, ':(exclude)' + p + '/作品卡.md', ':(exclude,glob)' + p + '/_*.mjs'], {
       cwd: WORK, encoding: 'utf8',
     }).trim()
   } catch {
@@ -84,6 +105,8 @@ for (const r of rows) {
   if (rec.cardVersion && norm(rec.cardVersion) !== norm(rec.ledgerVersion)) problems.push('版本不一致')
   if (rec.cardUpdated && rec.cardUpdated !== rec.ledgerUpdated) problems.push('日期不一致')
   if (rec.gitDate && rec.gitDate > rec.ledgerUpdated) problems.push('git 比台账新')
+  rec.kgVersion = kgVersions[r.name] || ''
+  if (rec.kgVersion && norm(rec.kgVersion) !== norm(rec.ledgerVersion)) problems.push('图谱版本 ' + rec.kgVersion)
   if (problems.length) rec.status = problems.join(' / ')
   result.push(rec)
 }
@@ -93,12 +116,12 @@ const bad = result.filter((r) => r.status !== 'OK')
 if (JSON_OUT) {
   console.log(JSON.stringify({ total: result.length, bad: bad.length, rows: result }, null, 2))
 } else if (bad.length === 0) {
-  console.log(`✅ ${result.length} 行作品版本 / 日期 / git 提交三处全部一致`)
+  console.log(`✅ ${result.length} 行：台账 / 作品卡 / 图谱 / git 四处版本全部一致`)
 } else {
   console.log(`❌ ${result.length} 行里 ${bad.length} 行对不上：`)
   for (const r of bad) {
     console.log(`  [${r.status}] ${r.name}（${r.dir || r.note}）`)
-    console.log(`     台账 v${r.ledgerVersion} ${r.ledgerUpdated} | 卡片 v${r.cardVersion || '?'} ${r.cardUpdated || '?'} | git ${r.gitDate || '?'}`)
+    console.log(`     台账 v${r.ledgerVersion} ${r.ledgerUpdated} | 卡片 v${r.cardVersion || '?'} ${r.cardUpdated || '?'} | 图谱 v${r.kgVersion || '—'} | git ${r.gitDate || '?'}`)
   }
   console.log('\n修法：把《作品台账》与作品目录里的 `作品卡.md` 的版本 / 最近更新对齐到 git 最后一次提交。')
 }
