@@ -12,7 +12,7 @@ It is the execution layer of [soda-memory-seed](https://github.com/Ambulr/soda-m
 |---|---|
 | `selfcheck.mjs` | The entry point: one command runs everything below and summarises the result |
 | `memory-audit.mjs` | Memory audit: dead paths, document drift, "tension" between numbers in docs and constants in code, expired candidates, session archiving |
-| `session-archive.mjs` | Session archiving: move overdue sessions into the archive; `restore` moves them back |
+| `session-archive.mjs` | Session archiving: move overdue sessions into the archive; `restore` moves them back; `keep add/remove/list` maintains a never-archive whitelist |
 | `session-summary.mjs` | Session naming: write a title and a summary for a session into `SUMMARY.md` with a checksum |
 | `check-encoding.mjs` | Encoding checks: UTF-8 / BOM / CRLF; a `.ps1` missing its BOM can be fixed with `--fix` |
 | `path-audit.mjs` | Hard-coded paths: find absolute paths in source that point into the workspace but whose parent directory no longer exists |

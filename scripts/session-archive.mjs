@@ -24,6 +24,8 @@ import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSyn
 import { basename, join, resolve } from 'node:path'
 // 2026-11-25 主人要求：归档前必须有「总结命名」标记，没有就先补一个
 import { readSummary, autoSummarize } from './session-summary.mjs'
+// 2026-12-13 主人要求：常用会话进白名单，永远不搬
+import { KEEP_FILE, readKeep, writeKeep, isKept } from './archive-keep.mjs'
 import { fileURLToPath } from 'node:url'
 
 const LIB = 'Z:/dsh-home/session-archive'
@@ -146,7 +148,11 @@ function doArchive() {
   const dst = join(LIB, WS)
   mkdirSync(dst, { recursive: true })
   const all = listSessions(src)
-  const targets = allBut ? all.filter((n) => !allBut.some((p) => n.includes(p))) : matchSessions(all, ids)
+  const keep = readKeep()
+  const picked = allBut ? all.filter((n) => !allBut.some((p) => n.includes(p))) : matchSessions(all, ids)
+  const targets = picked.filter((n) => !isKept(n, keep))
+  const keptOut = picked.filter((n) => isKept(n, keep))
+  if (keptOut.length) console.log(`  ⏭ 白名单跳过 ${keptOut.length} 场：${keptOut.map(shortId).join(', ')}`)
   if (!targets.length) return console.log('没有要归档的会话')
   for (const s of targets) {
     const from = join(src, s)
@@ -242,9 +248,37 @@ function doList() {
   console.log(`清单：${join(LIB, 'index.md')}`)
 }
 
+// ---------------------------------------------------------------- 白名单
+function doKeep() {
+  const op = argv[1]
+  const rest = argv.slice(2).filter((a) => !a.startsWith('--'))
+  const cur = readKeep()
+  if (!op || op === 'list') {
+    if (!cur.length) return console.log(`白名单为空：${KEEP_FILE}`)
+    console.log(`白名单（${cur.length} 项）：${KEEP_FILE}`)
+    for (const p of cur) console.log(`  ${p}`)
+    return
+  }
+  if (op === 'add') {
+    if (!rest.length) return console.log('用法：keep add <会话前缀...>')
+    const next = writeKeep([...cur, ...rest])
+    console.log(`已加入 ${rest.length} 项，现在共 ${next.length} 项`)
+    for (const p of rest) console.log(`  + ${p}`)
+    return
+  }
+  if (op === 'remove') {
+    if (!rest.length) return console.log('用法：keep remove <会话前缀...>')
+    const next = writeKeep(cur.filter((p) => !rest.some((r) => p.includes(r) || r.includes(p))))
+    console.log(`已移除，现在共 ${next.length} 项`)
+    return
+  }
+  console.log('用法：keep list | keep add <前缀...> | keep remove <前缀...>')
+}
+
 // ---------------------------------------------------------------- 入口
 switch (cmd) {
   case 'archive': doArchive(); break
+  case 'keep': doKeep(); break
   case 'restore': doRestore(); break
   case 'add': doAdd(); break
   case 'list': doList(); break
@@ -257,6 +291,9 @@ switch (cmd) {
   archive --all-but <前缀...>   除了这些，其余全归档
   restore <前缀...>             归档库 → sessions
   add <源目录>                  任意目录 → 归档库（复制，不删源）
+  keep list                     看白名单
+  keep add <前缀...>            加进白名单（永不归档）
+  keep remove <前缀...>         移出白名单
   index                         重建 index.md
 `)
 }

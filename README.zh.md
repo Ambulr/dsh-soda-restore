@@ -12,7 +12,7 @@
 |---|---|
 | `selfcheck.mjs` | 总入口：一条命令跑下面全部，汇总成一段结论 |
 | `memory-audit.mjs` | 记忆体检：失效路径、文档漂移、文档数字与代码常量的「张力」对账、候选区过期、会话归档 |
-| `session-archive.mjs` | 会话归档：超期会话搬进归档库，可 `restore` 搬回 |
+| `session-archive.mjs` | 会话归档：超期会话搬进归档库，可 `restore` 搬回；`keep add/remove/list` 管白名单（列进去的永不归档） |
 | `session-summary.mjs` | 会话总结命名：给一场会话写标题和总结，落 `SUMMARY.md` 带 checksum |
 | `check-encoding.mjs` | 编码检查：UTF-8 / BOM / CRLF，`.ps1` 缺 BOM 能直接 `--fix` |
 | `path-audit.mjs` | 硬编码路径：扫出源码里指向工作区、但父目录已经不存在的绝对路径 |

@@ -28,6 +28,7 @@ import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 // 2026-11-25 主人要求：归档前查「总结命名」标记，已命名的不再等 7 天
 import { readSummary, autoSummarize, lastPromptMs } from './session-summary.mjs'
+import { readKeep, isKept } from './archive-keep.mjs'
 // 2026-11-25 晚：遗忘曲线的参数只认 lib/decay.mjs 这一份，文档里写的数字要跟它对上
 import { RESERVE as DECAY_R, T0 as DECAY_T0, TK as DECAY_TK } from './lib/decay.mjs'
 
@@ -829,8 +830,14 @@ function archiveStaleSessions(now) {
   const moved = []
   const autoNamed = []
   let skipped = 0
+  const keep = readKeep()
   for (const name of readdirSync(SESS_WS)) {
     if (archived.has(name)) continue
+    // 白名单里的会话永远不搬（手动 archive 同口径）
+    if (isKept(name, keep)) {
+      skipped++
+      continue
+    }
     const dir = join(SESS_WS, name)
     // 2026-11-11 修：子代理会话目录是纯 UUID、不带 `session-` 前缀，
     // 原来按前缀过滤会把它们永久留在活跃目录里。改为「有会话文件就认」。
