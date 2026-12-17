@@ -16,7 +16,19 @@ import path from 'node:path';
 
 const args = process.argv.slice(2);
 const includeTemp = args.includes('--all');
-const ROOT = args.find((a) => !a.startsWith('--')) || process.env.SODA_WORK || process.cwd();
+// 2026-12-17：--root 缺值/目录不存在时不再「扫 0 个文件 ✅」静默假通过
+const rootIdx = args.indexOf('--root');
+let ROOT;
+if (rootIdx >= 0) {
+  ROOT = args[rootIdx + 1];
+  if (!ROOT || ROOT.startsWith('--')) { console.error('用法: node path-audit.mjs [--root <目录>] [--all]'); process.exit(2); }
+} else {
+  ROOT = args.find((a) => !a.startsWith('--')) || process.env.SODA_WORK || process.cwd();
+}
+if (!fs.existsSync(ROOT) || !fs.statSync(ROOT).isDirectory()) {
+  console.error(`❌ 目录不存在或不是目录：${ROOT}`);
+  process.exit(2);
+}
 // 工作区里的绝对路径判定：ROOT 转成转义正则；别的盘、别的工作区不归这次检查管
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const rootRe = new RegExp('^' + escRe(ROOT) + '[\\\\/]', 'i');
@@ -51,6 +63,10 @@ function walk(dir, out = []) {
 const RE = /[A-Za-z]:[\\/]{1,2}[A-Za-z0-9_.\-\\/\u4e00-\u9fa5]+/g;
 
 const files = walk(ROOT);
+if (!files.length) {
+  console.error(`❌ 在 ${ROOT} 下一个代码文件都没扫到（路径错了？）`);
+  process.exit(1);
+}
 const broken = [];
 
 for (const f of files) {

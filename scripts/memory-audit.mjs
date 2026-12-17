@@ -140,7 +140,8 @@ function checkStaleMarks(file, lines) {
 
 // ---------------------------------------------------------------- 路径存在性
 // 认不出的跳过：通配符、占位符、环境变量展开后的片段。
-const PATH_RE = /`([A-Za-z]:\\[^`\r\n]+)`/g
+// 2026-12-17：支持正斜杠写法（Z:/work/...）
+const PATH_RE = /`([A-Za-z]:[\\/][^`\r\n]+)`/g
 const UNRESOLVABLE = /[{}\[\]*]|\.\.\.|%[A-Za-z_]+%|\$[A-Za-z_]/
 const HIST_CONTEXT = /(已删除|已移除|已失效|已卸载|仅存历史|曾经|原来|旧路径|遗留|备份|别放|不要再|不存在|已清|已迁|迁入|迁走|恢复前|删掉|建议|比如到)/
 // 小节标题本身声明「历史」时，整节继承 —— 这比逐行判断准得多：
@@ -234,7 +235,7 @@ function checkPaths(file, lines) {
     const line = lines[first - 1] ?? ''
     // 同一路径若首次出现处带历史上下文，视为"故意记录的历史"，跳过
     if (HIST_CONTEXT.test(line)) continue
-    const probe = p.replace(/\\$/, '') // 尾反斜杠去掉再测
+    const probe = p.replace(/[\\/]+$/, '') // 尾斜杠去掉再测
     if (existsSync(probe)) continue
     missing++
     warn('路径', file, first, `盘上不存在：${p}${lineNos.length > 1 ? `（另见第 ${lineNos.slice(1).join(', ')} 行）` : ''}`)
@@ -820,8 +821,13 @@ function readState() {
 }
 function saveState(o) {
   try {
-    writeFileSync(HOUSE_STATE, JSON.stringify(o, null, 2) + '\n', 'utf8')
-  } catch {}
+    // 2026-12-17：非原子写改成 tmp + rename
+    const tmp = HOUSE_STATE + '.tmp-' + process.pid
+    writeFileSync(tmp, JSON.stringify(o, null, 2) + '\n', 'utf8')
+    renameSync(tmp, HOUSE_STATE)
+  } catch (e) {
+    console.error('⚠️ .housekeeping.json 写入失败：' + (e?.message || e))
+  }
 }
 
 function archiveStaleSessions(now) {
@@ -830,12 +836,15 @@ function archiveStaleSessions(now) {
   const moved = []
   const autoNamed = []
   let skipped = 0
+  let skippedWhite = 0
+  let skippedActive = 0
   const keep = readKeep()
   for (const name of readdirSync(SESS_WS)) {
     if (archived.has(name)) continue
     // 白名单里的会话永远不搬（手动 archive 同口径）
     if (isKept(name, keep)) {
       skipped++
+      skippedWhite++
       continue
     }
     const dir = join(SESS_WS, name)
@@ -862,14 +871,22 @@ function archiveStaleSessions(now) {
     const sum = readSummary(dir, name)
     if (now - lastActive < ACTIVE_GUARD) {
       skipped++
+      skippedActive++
       continue
     }
     // 归档前必须有总结命名。没有就先补一个占位 —— 但**必须留下痕迹**：
     // 2026-11-25 主人问「归档前做命名整理检查了吗」，才发现之前这里是静默补的，
     // 4 场空壳被当成「已完成」搬进归档库，回头没人知道它们没真总结。
     if (!sum.ok) {
-      autoSummarize(dir, name)
-      autoNamed.push(name.replace(/^session-/, '').slice(0, 8))
+      try {
+        autoSummarize(dir, name)
+        autoNamed.push(name.replace(/^session-/, '').slice(0, 8))
+      } catch {
+        // 2026-12-17：SUMMARY.md 校验不过 → 不覆盖、不归档
+        skipped++
+        skippedActive++
+        continue
+      }
     }
     const dst = join(ARCH_WS, name)
     if (existsSync(dst)) continue
@@ -887,7 +904,7 @@ function archiveStaleSessions(now) {
     spawnSync(process.execPath, [resolve(HERE, 'session-archive.mjs'), 'index'], { stdio: 'ignore' })
     spawnSync(process.execPath, [resolve(HERE, 'session-archive.mjs'), 'list'], { stdio: 'ignore' })
   }
-  return { moved, skipped, autoNamed }
+  return { moved, skipped, skippedWhite, skippedActive, autoNamed }
 }
 
 function gitLastCommitMs() {
@@ -901,14 +918,16 @@ function housekeeping(force) {
   const st = readState()
   const lines = []
 
-  const last = st.lastArchiveAt ? new Date(st.lastArchiveAt).getTime() : 0
+  // 2026-12-17 修：lastArchiveAt 非法（NaN）时原来 !last 与 now-last>TTL 都为 false，归档永久跳过
+  const parsedLast = st.lastArchiveAt ? new Date(st.lastArchiveAt).getTime() : 0
+  const last = Number.isFinite(parsedLast) ? parsedLast : 0
   if (force || !last || now - last > ARCHIVE_TTL) {
-    const { moved, skipped, autoNamed } = archiveStaleSessions(now)
+    const { moved, skipped, skippedWhite, skippedActive, autoNamed } = archiveStaleSessions(now)
     st.lastArchiveAt = new Date(now).toISOString()
     saveState(st)
     if (moved.length) lines.push(`📦 归档 ${moved.length} 场：${moved.join(', ')}`)
     else if (process.env.AUDIT_VERBOSE) lines.push('📦 会话归档：没有到期的')
-    if (skipped) lines.push(`    ${skipped} 场三天内活跃，按规矩没碰`)
+    if (skipped) lines.push(`    跳过 ${skipped} 场（白名单 ${skippedWhite ?? 0} 场，三天内活跃/总结校验不过 ${skippedActive ?? 0} 场）`)
     if (autoNamed.length) {
       lines.push(
         `✎ ${autoNamed.length} 场归档前没有手写总结，自动补了占位：${autoNamed.join(', ')}`,

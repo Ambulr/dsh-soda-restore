@@ -19,9 +19,17 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-const ROOT = process.argv.includes('--root')
-  ? process.argv[process.argv.indexOf('--root') + 1]
-  : (process.env.SODA_WORK || process.cwd())
+// 2026-12-17：--root 缺值 / 目录不存在时直接报错，不再「扫 0 个 ✅」
+let ROOT = process.env.SODA_WORK || process.cwd()
+if (process.argv.includes('--root')) {
+  const i = process.argv.indexOf('--root')
+  ROOT = process.argv[i + 1]
+  if (!ROOT || ROOT.startsWith('--')) { console.error('用法：check-encoding.mjs [--root <目录>] [--fix]'); process.exit(2) }
+}
+if (!fs.existsSync(ROOT) || !fs.statSync(ROOT).isDirectory()) {
+  console.error(`❌ 目录不存在或不是目录：${ROOT}`)
+  process.exit(2)
+}
 const FIX = process.argv.includes('--fix')
 
 // 2026-11-26：加 .venv —— python 虚拟环境里的 activate.bat 是工具生成的，不该进编码检查
@@ -45,7 +53,12 @@ function walk(dir, out = []) {
 }
 
 const problems = []
-for (const p of walk(ROOT)) {
+const scanned = walk(ROOT)
+if (!scanned.length) {
+  console.error(`❌ 在 ${ROOT} 下没有找到 .ps1/.cmd/.bat 文件（路径错了？）`)
+  process.exit(1)
+}
+for (const p of scanned) {
   const b = fs.readFileSync(p)
   const bom = b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf
   const text = b.toString('utf8')
@@ -63,7 +76,7 @@ for (const p of walk(ROOT)) {
     }
   } else {
     // .cmd / .bat
-    if (strictUtf8) {
+    if (strictUtf8 && !/chcp\s+65001/i.test(text)) {
       problems.push({ p, rel, why: '含中文的 .cmd/.bat 是 UTF-8（cmd.exe 按 936 读会乱码）→ 转 GBK，或确认加了 chcp 65001', fixable: false })
     }
     if (hasLfOnly) {

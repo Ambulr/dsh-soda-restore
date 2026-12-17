@@ -54,6 +54,13 @@ if (existsSync(kgPath)) {
     if (nm && vm) kgVersions[nm[1]] = vm[3]
   }
 }
+// 2026-12-17：静默跳过 = 假绿。台账一行没解析出来 / 图谱一条没解析出来都要报
+const parseProblems = []
+if (!rows.length) parseProblems.push('台账里一行作品都没解析出来（表格格式变了？）')
+if (Object.keys(kgVersions).length === 0) parseProblems.push('kg.js 里一条 KG_TABLE 都没解析出来（格式变了？）')
+let gitOk = true
+try { gitOk = execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: WORK, encoding: 'utf8' }).trim() === 'true' } catch { gitOk = false }
+if (!gitOk) parseProblems.push('git 不可用（所有目录都取不到日期）')
 
 function storeDir(store) {
   const m = store.match(/`(已成型|在研|其他)\/([^`]+)`/)
@@ -95,23 +102,32 @@ for (const r of rows) {
   const cardPath = sd.abs + '\\作品卡.md'
   if (existsSync(cardPath)) {
     const t = readFileSync(cardPath, 'utf8')
-    const v = t.match(/\|\s*版本\s*\|\s*([^|\r\n]+)\|/)
-    const u = t.match(/\|\s*最近更新\s*\|\s*([^|\r\n]+)\|/)
+    // 2026-12-17：作品卡两种写法都认（表格 | 版本 | x | 和列表 - 版本：x）
+    const v = t.match(/\|\s*版本\s*\|\s*([^|\r\n]+)\|/) || t.match(/^\s*[-*]?\s*\*{0,2}版本\*{0,2}\s*[:：]\s*(.+)$/m)
+    const u = t.match(/\|\s*最近更新\s*\|\s*([^|\r\n]+)\|/) || t.match(/^\s*[-*]?\s*\*{0,2}最近更新\*{0,2}\s*[:：]\s*(.+)$/m)
     rec.cardVersion = v ? v[1].trim() : ''
     rec.cardUpdated = u ? u[1].trim() : ''
-  } else rec.note = '无作品卡'
+  } else { rec.note = '无作品卡'; }
 
   const problems = []
+  // 2026-12-17：图谱里的名字可能带说明（如 'douyin 脚本'），按前缀兜底对一次
+  const kgKey = kgVersions[r.name] ? r.name
+    : Object.keys(kgVersions).find((k) => k.startsWith(r.name + ' ') || r.name.startsWith(k + ' ')) || ''
+  rec.kgVersion = kgKey ? kgVersions[kgKey] : ''
+  if (!rec.cardVersion) problems.push('缺版本卡版本/无作品卡')
+  if (!rec.cardUpdated) problems.push('缺作品卡最近更新')
+  if (!rec.kgVersion) problems.push('图谱里没有这条')
+  if (!rec.gitDate) rec.note = (rec.note ? rec.note + '；' : '') + '未纳入 git 跟踪'
   if (rec.cardVersion && norm(rec.cardVersion) !== norm(rec.ledgerVersion)) problems.push('版本不一致')
   if (rec.cardUpdated && rec.cardUpdated !== rec.ledgerUpdated) problems.push('日期不一致')
   if (rec.gitDate && rec.gitDate > rec.ledgerUpdated) problems.push('git 比台账新')
-  rec.kgVersion = kgVersions[r.name] || ''
   if (rec.kgVersion && norm(rec.kgVersion) !== norm(rec.ledgerVersion)) problems.push('图谱版本 ' + rec.kgVersion)
   if (problems.length) rec.status = problems.join(' / ')
   result.push(rec)
 }
 
 const bad = result.filter((r) => r.status !== 'OK')
+for (const p of parseProblems) console.log('❌ ' + p)
 
 if (JSON_OUT) {
   console.log(JSON.stringify({ total: result.length, bad: bad.length, rows: result }, null, 2))
@@ -126,4 +142,4 @@ if (JSON_OUT) {
   console.log('\n修法：把《作品台账》与作品目录里的 `作品卡.md` 的版本 / 最近更新对齐到 git 最后一次提交。')
 }
 
-process.exit(bad.length === 0 ? 0 : 1)
+process.exit(bad.length || parseProblems.length ? 1 : 0)

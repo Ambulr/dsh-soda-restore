@@ -20,12 +20,25 @@
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { join, resolve, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export const SESSIONS = join(process.env.USERPROFILE ?? '', '.dsh', 'sessions', '--Z-work--')
 export const ARCHIVE = 'Z:/dsh-home/session-archive/--Z-work--'
+const SESSIONS_LIB = join(process.env.USERPROFILE ?? '', '.dsh', 'sessions')
+const ARCHIVE_LIB = 'Z:/dsh-home/session-archive'
 const PROJCACHE = join(process.env.USERPROFILE ?? '', '.dsh', 'storages', 'session_projcache', 'sessions')
+
+/** 列出 base 下所有工作区目录（--Z-work-- / --Z-dsh-home-qq-public-workspace-- …） */
+function workspaceRoots(base) {
+  try {
+    return readdirSync(base, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && e.name.startsWith('--'))
+      .map((e) => join(base, e.name))
+  } catch {
+    return []
+  }
+}
 
 export const MARKER = 'SUMMARY.md'
 
@@ -86,7 +99,9 @@ export function readSummary(dir, name) {
   const f = join(dir, MARKER)
   if (!existsSync(f)) return { ok: false, auto: false }
   try {
-    const t = readFileSync(f, 'utf8')
+    // 2026-12-17 修：先统一换行符 —— 原来 CRLF 下 `^checksum:` 匹配不到，
+    // 手写 SUMMARY.md 被当成未总结，归档兜底会把它覆盖成占位。
+    const t = readFileSync(f, 'utf8').replace(/\r\n/g, '\n')
     const titleM = t.match(/^#\s+(.+)$/m)
     const csM = t.match(/^checksum:\s*([0-9a-f]{8})$/m)
     const atM = t.match(/^summarizedAt:\s*(.+)$/m)
@@ -110,9 +125,11 @@ export function readSummary(dir, name) {
 }
 
 export function writeSummary(dir, name, title, body, { handwritten = true } = {}) {
+  // 2026-12-17：标题里的换行会让 `^#\s+(.+)$` 只取到首行，checksum 对不上
+  const safeTitle = String(title ?? '').replace(/[\r\n]+/g, ' ').trim()
   const text = [
-    '# ' + title,
-    'checksum: ' + checksum(name, title),
+    '# ' + safeTitle,
+    'checksum: ' + checksum(name, safeTitle),
     'handwritten: ' + (handwritten ? 'yes' : 'no'),
     'summarizedAt: ' + new Date().toISOString(),
     'session: ' + name,
@@ -125,7 +142,7 @@ export function writeSummary(dir, name, title, body, { handwritten = true } = {}
   writeFileSync(join(dir, MARKER), text, 'utf8')
   // 手写命名时顺手把侧栏显示的标题也改掉 —— SUMMARY.md 只给归档用，
   // 侧栏读的是 projcache 的 title（2026-11-25 主人问「真的做了吗」才补上这步）
-  if (handwritten) syncSidebarTitle(name, title)
+  if (handwritten) syncSidebarTitle(name, safeTitle)
   return text
 }
 
@@ -147,6 +164,16 @@ export function syncSidebarTitle(name, title) {
 
 /** 兜底：没手写命名时，用索引里的标题补一个（明确标 handwritten: no，之后要回来补真总结） */
 export function autoSummarize(dir, name) {
+  const f = join(dir, MARKER)
+  if (existsSync(f)) {
+    if (readSummary(dir, name).ok) return null
+    let raw = ''
+    try { raw = readFileSync(f, 'utf8') } catch {}
+    if (raw.trim()) {
+      // 2026-12-17：已有非空 SUMMARY.md 但校验不过 —— 不覆盖，交给人工判断
+      throw new Error(`SUMMARY.md 存在但校验不过（checksum 不符/被手工改过），拒绝覆盖：${f}`)
+    }
+  }
   const title = indexTitle(name) || `未命名会话 ${name.replace(/^session-/, '').slice(0, 8)}`
   return writeSummary(dir, name, title, '（自动补的命名 —— 归档时兜底生成，总结没手写）', { handwritten: false })
 }
@@ -158,7 +185,7 @@ function shortId(name) {
 }
 
 function findByName(prefix) {
-  const roots = [SESSIONS, ARCHIVE]
+  const roots = [...workspaceRoots(SESSIONS_LIB), ...workspaceRoots(ARCHIVE_LIB)]
   const hits = []
   for (const root of roots) {
     for (const s of listSessionDirs(root)) {
@@ -178,7 +205,8 @@ function runCli() {
     let done = 0
     let auto = 0
     let todo = 0
-    for (const s of listSessionDirs(SESSIONS)) {
+    for (const wsRoot of workspaceRoots(SESSIONS_LIB)) {
+      for (const s of listSessionDirs(wsRoot)) {
       const r = readSummary(s.dir, s.name)
       const at = indexCreatedAt(s.name)
       const t = at ? at.toLocaleString('zh-CN') : '?'
@@ -193,6 +221,7 @@ function runCli() {
         todo++
         console.log(`  ⬜ ${id}  ${t}  ${indexTitle(s.name) || '(无索引)'}`)
       }
+      }
     }
     console.log(`\n手写 ${done} 场 / 自动补 ${auto} 场（待手写）/ 没标记 ${todo} 场`)
     return
@@ -202,12 +231,13 @@ function runCli() {
   if (cmd === '--pending') {
     console.log('自动补的总结（还没手写）—— 活会话 + 归档库：')
     let n = 0
-    for (const root of [SESSIONS, ARCHIVE]) {
+    for (const root of [...workspaceRoots(SESSIONS_LIB), ...workspaceRoots(ARCHIVE_LIB)]) {
+      const isArchive = root.startsWith(ARCHIVE_LIB.replace(/\//g, '\\')) || root.replace(/\//g, '\\').toLowerCase().startsWith(ARCHIVE_LIB.replace(/\//g, '\\').toLowerCase())
       for (const s of listSessionDirs(root)) {
         const r = readSummary(s.dir, s.name)
         if (!r.ok || !r.auto) continue
         n++
-        const where = root === ARCHIVE ? '归档' : '活'
+        const where = isArchive ? '归档' : '活'
         console.log(`  ⚠️ ${where}  ${s.name.replace(/^session-/, '').slice(0, 8)}  ${r.title}`)
       }
     }
@@ -238,6 +268,22 @@ function runCli() {
     return
   }
 
+  // 2026-12-17：从 JSON 文件读 id / 命名 / 正文（wrap-up 传长正文，避免 argv 超限）
+  if (cmd === '--json') {
+    const f = argv[1]
+    if (!f) { console.error('用法: node session-summary.mjs --json <payload.json>'); process.exit(1) }
+    let payload
+    try { payload = JSON.parse(readFileSync(f, 'utf8')) } catch (e) { console.error(`总结 JSON 读不了：${e?.message || e}`); process.exit(1) }
+    if (!payload || !payload.id || !payload.title) { console.error('总结 JSON 缺少 id 或 title'); process.exit(1) }
+    const hits = findByName(String(payload.id))
+    if (hits.length !== 1) { console.error(`「${payload.id}」命中 ${hits.length} 个`); process.exit(1) }
+    const h = hits[0]
+    writeSummary(h.dir, h.name, payload.title, payload.body || '')
+    console.log(`✅ ${shortId(h.name)}  《${payload.title}》`)
+    console.log(`   位置：${join(h.dir, MARKER)}`)
+    return
+  }
+
   const [prefix, title, ...rest] = argv
   if (!prefix || !title) {
     console.error('用法: node session-summary.mjs <id前缀> "命名" "总结正文"')
@@ -254,7 +300,20 @@ function runCli() {
   console.log(`   位置：${join(h.dir, MARKER)}`)
 }
 
-const isMain =
-  process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
+// 2026-12-17：realpath 失败/大小写不一致时不能静默变成「成功空跑」
+function isMainModule() {
+  try {
+    const p = process.argv[1]
+    if (!p) return false
+    let a = p
+    let b = fileURLToPath(import.meta.url)
+    try { a = realpathSync(p) } catch {}
+    try { b = realpathSync(b) } catch {}
+    return resolve(a).toLowerCase() === resolve(b).toLowerCase()
+  } catch {
+    return false
+  }
+}
+const isMain = isMainModule()
 
 if (isMain) runCli()

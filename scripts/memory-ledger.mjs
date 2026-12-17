@@ -37,6 +37,9 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  openSync,
+  readSync,
+  closeSync,
 } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, dirname } from 'node:path'
@@ -113,7 +116,28 @@ function loadLedger() {
 
 function appendRecord(rec) {
   mkdirSync(MEM_DIR, { recursive: true })
-  appendFileSync(LEDGER, JSON.stringify({ t: new Date().toISOString(), ...rec }) + '\n', 'utf8')
+  // 2026-12-17：账本末尾没有换行时（手工改过）先补一个换行，不然新 JSON 会粘在坏行后面
+  let prefix = ''
+  try {
+    const st = statSync(LEDGER)
+    if (st.size > 0) {
+      const fd = openSync(LEDGER, 'r')
+      try {
+        const b = Buffer.alloc(1)
+        readSync(fd, b, 0, 1, st.size - 1)
+        if (b[0] !== 0x0a) prefix = '\n'
+      } finally { closeSync(fd) }
+    }
+  } catch {}
+  appendFileSync(LEDGER, prefix + JSON.stringify({ t: new Date().toISOString(), ...rec }) + '\n', 'utf8')
+}
+
+/** 2026-12-17：用户从 PowerShell 复制路径是反斜杠，统一成正斜杠再查账本 */
+const normalizeRel = (s) => String(s ?? '').replace(/\\/g, '/').replace(/^\.\//, '')
+
+/** 指纹读不到（被占用/权限）→ 当问题报出来，不让 verify/accept 直接抛栈 */
+function safeFingerprint(rel) {
+  try { return { ok: true, fp: fingerprint(rel) } } catch (e) { return { ok: false, error: e?.message || String(e) } }
 }
 
 /* ------------------------------------------------------------------ */
@@ -128,7 +152,9 @@ function cmdSync() {
   let missingTracked = 0
   for (const rel of targets) {
     if (state.has(rel)) { skipped += 1; continue }
-    const fp = fingerprint(rel)
+    const r = safeFingerprint(rel)
+    if (!r.ok) { console.log(`  ⚠️ 读不了指纹：${rel} — ${r.error}`); continue }
+    const fp = r.fp
     appendRecord({ event: 'sync', path: rel, ...fp })
     added += 1
   }
@@ -154,16 +180,23 @@ function cmdVerify() {
   const changed = []
   const lost = []
   const fresh = []
+  const unreadable = []
   for (const [rel, rec] of state) {
     if (!targets.includes(rel)) { lost.push({ rel, rec }); continue }
-    const fp = fingerprint(rel)
+    const r = safeFingerprint(rel)
+    if (!r.ok) { unreadable.push({ rel, error: r.error }); continue }
+    const fp = r.fp
     if (fp.sha256 !== rec.sha256) changed.push({ rel, rec, fp })
   }
   for (const rel of targets) {
     if (!state.has(rel)) fresh.push(rel)
   }
   const okCount = state.size - changed.length - lost.length
-  if (!changed.length && !lost.length) {
+  if (unreadable.length) {
+    console.log(`❌ 记忆正文账本：${unreadable.length} 个文件读不了指纹`)
+    for (const u of unreadable) console.log(`    ${u.rel} — ${u.error}`)
+  }
+  if (!changed.length && !lost.length && !unreadable.length) {
     if (fresh.length) {
       console.log(`⚠️ 需要判断 (${fresh.length})`)
       for (const rel of fresh) console.log(`  ⚠️ 新文件未入账：${rel}（sync 补入账）`)
@@ -225,9 +258,11 @@ function cmdAccept(argv) {
   const pendingChanged = []
   for (const [rel, rec] of state) {
     if (!targets.includes(rel)) continue
-    if (fingerprint(rel).sha256 !== rec.sha256) pendingChanged.push(rel)
+    const r = safeFingerprint(rel)
+    if (!r.ok) continue
+    if (r.fp.sha256 !== rec.sha256) pendingChanged.push(rel)
   }
-  const asked = all ? pendingChanged : positional
+  const asked = all ? pendingChanged : positional.map(normalizeRel)
   if (asked.length === 0) {
     console.log('没有需要 accept 的改动（全部和账本一致）')
     return 0
@@ -245,7 +280,9 @@ function cmdAccept(argv) {
       failed += 1
       continue
     }
-    const fp = fingerprint(rel)
+    const r = safeFingerprint(rel)
+    if (!r.ok) { console.log(`  ⚠️ 读不了指纹：${rel} — ${r.error}`); failed += 1; continue }
+    const fp = r.fp
     const old = state.get(rel)
     if (fp.sha256 === old.sha256) {
       console.log(`  · 没变，跳过：${rel}`)
@@ -265,7 +302,7 @@ function cmdRetire(argv) {
     console.log('❌ retire 必须带 --reason "为什么"')
     return 2
   }
-  const rel = positional[0]
+  const rel = normalizeRel(positional[0])
   if (!rel) {
     console.log('❌ 用法：retire <path> --reason "为什么"')
     return 2
@@ -297,7 +334,7 @@ function targetsHas(rel) {
 
 function cmdHistory(argv) {
   const { positional } = parseArgs(argv)
-  const filter = positional[0] && !/^\d+$/.test(positional[0]) ? positional[0] : ''
+  const filter = positional[0] && !/^\d+$/.test(positional[0]) ? normalizeRel(positional[0]) : ''
   const n = Number(positional[0] && /^\d+$/.test(positional[0]) ? positional[0] : positional[1]) || 20
   let ledger
   try {

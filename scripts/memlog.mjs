@@ -136,7 +136,15 @@ if (cmd === '--archive') {
 }
 
 // 追加一条
-const text = argv.join(' ').trim()
+// 2026-12-17：支持 --file <文本文件>（wrap-up 传长中文日志时避免 argv 超 Windows 命令行上限）
+let text = ''
+if (cmd === '--file') {
+  const f = argv[1]
+  if (!f) { console.error('用法：node memlog.mjs --file <文本文件>'); process.exit(2) }
+  try { text = fs.readFileSync(f, 'utf8').trim() } catch (e) { console.error('读不到文件：' + (e?.message || e)); process.exit(2) }
+} else {
+  text = argv.join(' ').trim()
+}
 if (text.length < 4) {
   console.error('内容太短。格式：文件 · 改了什么 · 为什么')
   process.exit(2)

@@ -14,7 +14,7 @@
  * 用法：node inject-budget.mjs
  * 退出码：恒 0
  */
-import { readFileSync, existsSync, readdirSync, statSync, appendFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync, statSync, appendFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -59,12 +59,15 @@ console.log(line)
 try {
   const stamp = new Date().toISOString()
   const entry = `${stamp} | AGENTS ${agents.chars} 字 / ${agents.lines} 行${flag} | 记忆原料 ${memFiles} md / ${memChars} 字`
-  const old = existsSync(LOG) ? readFileSync(LOG, 'utf8').split('\n').filter(Boolean) : []
-  const next = [...old, entry].slice(-500)
-  appendFileSync(LOG, next.join('\n') + '\n', 'utf8')
-  // appendFileSync 是追加；超过 500 条时才整体重写裁掉最旧的
+  // 2026-12-17 修：原来每次把「旧历史 + 新行」整份 append 回去（历史被重复写入，
+  // 500 行里只剩 45 条唯一行）。现在只追加新行；超过 500 条才 tmp+rename 重写裁旧。
+  const old = existsSync(LOG) ? readFileSync(LOG, 'utf8').split(/\r?\n/).filter(Boolean) : []
   if (old.length + 1 > 500) {
-    const { writeFileSync } = await import('node:fs')
-    writeFileSync(LOG, next.join('\n') + '\n', 'utf8')
+    const next = [...old, entry].slice(-500)
+    const tmp = `${LOG}.tmp-${process.pid}`
+    writeFileSync(tmp, next.join('\n') + '\n', 'utf8')
+    renameSync(tmp, LOG)
+  } else {
+    appendFileSync(LOG, entry + '\n', 'utf8')
   }
 } catch { /* 日志写失败不影响观测输出 */ }

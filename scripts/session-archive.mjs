@@ -41,6 +41,12 @@ const ids = argv.slice(1).filter((a) => !a.startsWith('--'))
 const allBut = argv.includes('--all-but')
   ? argv.slice(argv.indexOf('--all-but') + 1).filter((a) => !a.startsWith('--'))
   : null
+// 2026-12-17 修：`archive --all-but` 漏写前缀时 allBut=[]，原来会命中「除白名单外全部」。
+// 这种高危误操作必须当场报用法错误，不能默认「一个都不保留」。
+if (allBut && allBut.length === 0) {
+  console.error('❌ archive --all-but 需要至少一个保留前缀（不会默认「一个都不保留」）')
+  process.exit(1)
+}
 
 // ---------------------------------------------------------------- 工具
 const mb = (n) => (n / 1048576).toFixed(2) + ' MB'
@@ -154,6 +160,7 @@ function doArchive() {
   const keptOut = picked.filter((n) => isKept(n, keep))
   if (keptOut.length) console.log(`  ⏭ 白名单跳过 ${keptOut.length} 场：${keptOut.map(shortId).join(', ')}`)
   if (!targets.length) return console.log('没有要归档的会话')
+  let done = 0
   for (const s of targets) {
     const from = join(src, s)
     const to = join(dst, s)
@@ -163,14 +170,21 @@ function doArchive() {
     }
     // 2026-11-25 主人要求：归档前必须已总结命名，没有就先补
     if (!readSummary(from, s).ok) {
-      autoSummarize(from, s)
-      console.log(`  ✎ 补命名：${shortId(s)}`)
+      try {
+        autoSummarize(from, s)
+        console.log(`  ✎ 补命名：${shortId(s)}`)
+      } catch (e) {
+        // 2026-12-17：已有 SUMMARY.md 但校验不过 → 不覆盖、不归档
+        console.error(`  ✗ 总结命名失败，跳过归档：${shortId(s)} — ${e?.message || e}`)
+        continue
+      }
     }
     renameSync(from, to)
+    done++
     console.log(`  → ${shortId(s)}  ${mb(bodySize(to))}`)
   }
   rebuildIndex()
-  console.log(`已归档 ${targets.length} 场`)
+  console.log(`已归档 ${done} 场（计划 ${targets.length} 场）`)
 }
 
 function doRestore() {
@@ -195,28 +209,38 @@ function doRestore() {
 }
 
 function doAdd() {
-  const src = resolve(ids[0] ?? '')
+  if (!ids[0]) return console.error('用法：add <源目录> [--workspace --Z-work--]')
+  const src = resolve(ids[0])
   if (!existsSync(src)) return console.error('源目录不存在：' + src)
   const wsArg = argv.indexOf('--workspace')
   const ws = wsArg >= 0 && argv[wsArg + 1] ? argv[wsArg + 1] : WS
   const dst = join(LIB, ws)
   mkdirSync(dst, { recursive: true })
-  const entries = readdirSync(src, { withFileTypes: true })
   let n = 0
   // 2026-11-11 修：「是不是会话目录」改成看有没有 session.v4.jsonl.zstd。
   // 子代理会话的目录是纯 UUID、不带 session- 前缀，按前缀判断会把它当父目录，
   // 再 readdirSync 进去就抛错/漏掉。
   const hasSession = (p) => existsSync(join(p, 'session.v4.jsonl.zstd'))
-  for (const e of entries) {
-    if (!e.isDirectory()) continue
-    const entryPath = join(src, e.name)
-    // 支持两种源结构：直接给会话目录，或给装着会话的父目录
-    const candidates = hasSession(entryPath)
-      ? [{ name: e.name, path: entryPath }]
-      : readdirSync(entryPath, { withFileTypes: true })
-          .filter((c) => c.isDirectory() && hasSession(join(entryPath, c.name)))
-          .map((c) => ({ name: c.name, path: join(entryPath, c.name) }))
-    for (const c of candidates) {
+  // 2026-12-17 修：注释说支持「直接给会话目录」，但代码只扫子项 → 复制 0 场还报成功。
+  const candidates = []
+  if (hasSession(src)) {
+    candidates.push({ name: basename(src), path: src })
+  } else {
+    for (const e of readdirSync(src, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue
+      const entryPath = join(src, e.name)
+      if (hasSession(entryPath)) {
+        candidates.push({ name: e.name, path: entryPath })
+        continue
+      }
+      for (const c of readdirSync(entryPath, { withFileTypes: true })) {
+        if (c.isDirectory() && hasSession(join(entryPath, c.name))) {
+          candidates.push({ name: c.name, path: join(entryPath, c.name) })
+        }
+      }
+    }
+  }
+  for (const c of candidates) {
       const to = join(dst, c.name)
       if (existsSync(to)) {
         console.error(`  ✗ 已存在，跳过：${shortId(c.name)}`)
@@ -225,7 +249,6 @@ function doAdd() {
       cpSync(c.path, to, { recursive: true })
       console.log(`  + ${shortId(c.name)}  ${mb(bodySize(to))}`)
       n++
-    }
   }
   rebuildIndex()
   console.log(`新增 ${n} 场（复制，源未动）`)
