@@ -381,7 +381,7 @@ function checkCeiling(file, len) {
       '天花板',
       file,
       0,
-      `${len} 字符，超提醒线 ${AGENTS_WARN}（硬顶 ${AGENTS_CEILING} 还剩 ${AGENTS_CEILING - len}）—— 先问一句：新加的是人格，还是台账？是台账就外移；**别一超就压，也不用硬压回线内**`,
+      `${len} 字符，超提醒线 ${AGENTS_WARN}（硬顶 ${AGENTS_CEILING} 还剩 ${AGENTS_CEILING - len}）—— 自己看：新加的是人格，还是台账？是台账就外移；**别一超就压，也不用硬压回线内**（2026-12-17 主人：以后都你看着做）`,
     )
     return
   }
@@ -586,7 +586,7 @@ const DOC_ANCHORS = [
     { doc: 'AGENTS.md', re: /压到 80%（([\d,]+)）/ },
     { doc: '记忆/记忆维护.md', re: /压到 80%（([\d,]+) 字符）/ },
   ] },
-  { id: 'agents-warn', doc: 'AGENTS.md', re: /超 ([\d,]+) 就先问一句/, code: () => AGENTS_WARN, what: '提醒线' },
+  { id: 'agents-warn', doc: 'AGENTS.md', re: /超 ([\d,]+) 就自己看/, code: () => AGENTS_WARN, what: '提醒线' },
   { id: 'archive-ttl', doc: '记忆/记忆维护.md', re: /归档动作每 (\d+) 小时跑一次/, code: () => ARCHIVE_TTL / 3600e3, what: '归档周期（小时）' },
   { id: 'active-guard', doc: '记忆/记忆维护.md', re: /(\d+) 小时保护线/, code: () => ACTIVE_GUARD / 3600e3, what: '保护线（小时）' },
   { id: 'tidy-ttl', doc: '记忆/记忆维护.md', re: /超 (\d+) 天没提交/, code: () => TIDY_TTL / 86400e3, what: '整理提醒（天）' },
