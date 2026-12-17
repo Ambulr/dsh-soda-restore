@@ -21,6 +21,8 @@ It is the execution layer of [soda-memory-seed](https://github.com/Ambulr/soda-m
 | `market-watch.mjs` | Market watch: track PR review progress in the community plugin market and remind after N hours |
 | `spin-audit.mjs` | Spin audit: scan recent sessions and flag "执行。" spam, long sleeps, and short-line repetition — read-only |
 | `memlog.mjs` | Work log: append a timestamped entry to the memory log |
+| `memory-ledger.mjs` | Memory-text fingerprint ledger: SHA256 per memory file; `verify` reports changed / lost; `accept --reason` records a change, `retire --reason` leaves a tombstone; `selftest` checks the checker |
+| `inject-budget.mjs` | Per-turn injection size: reports AGENTS.md chars vs warn / ceiling lines, and the raw memory layer size (read on demand); appends one line to `注入字数.log` |
 
 > **Not included**: `wrap-up.mjs` (session wrap-up) and `build-board.mjs` (the star board) both read private memory, so they stay local. The version number still tracks the local one.
 

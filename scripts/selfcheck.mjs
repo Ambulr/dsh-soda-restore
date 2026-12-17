@@ -26,6 +26,10 @@ const QUIET = process.argv.includes('--quiet')
 
 const steps = [
   { name: '记忆文件体检', script: 'memory-audit.mjs', fast: true },
+  // 2026-12-17 加：记忆正文指纹账本（借小曦 memory-ledger 思路）+ 自测 + 注入字数观测
+  { name: '记忆正文账本', script: 'memory-ledger.mjs', args: ['verify'], fast: true },
+  { name: '记忆账本自测', script: 'memory-ledger.mjs', args: ['selftest'], fast: true },
+  { name: '注入字数', script: 'inject-budget.mjs', fast: true },
   { name: '脚本编码', script: 'check-encoding.mjs', fast: true },
   { name: '脚本语法', builtin: 'syntax', fast: true },
   // 2026-11-29 加：11-27 搬目录之后，代码里写死的旧路径在两天内连爆三处

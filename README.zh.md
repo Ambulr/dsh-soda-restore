@@ -21,6 +21,8 @@
 | `market-watch.mjs` | 市场跟进：盯社区插件市场的 PR 审核进度，超过设定小时数就提醒 |
 | `spin-audit.mjs` | 空转体检：扫最近的会话，报「执行。」刷屏 / 长 Sleep / 短句重复 —— 只报不改 |
 | `memlog.mjs` | 工作日志：往记忆日志追加一条带时间的记录 |
+| `memory-ledger.mjs` | 记忆正文指纹账本：每份记忆文件记 SHA256；`verify` 报 changed / lost；`accept --reason` 留痕、`retire --reason` 留墓碑；`selftest` 自测 13 项 |
+| `inject-budget.mjs` | 每轮注入字数观测：报 AGENTS.md 字符数与提醒/硬顶线、记忆原料层总量；每次往 `注入字数.log` 追加一行 |
 
 > **没放进来的一部分**：`wrap-up.mjs`（会话收尾）和 `build-board.mjs`（观星台）都读过私人记忆内容，只留在本地；发布版不含。版本号仍与本地对齐。
 
