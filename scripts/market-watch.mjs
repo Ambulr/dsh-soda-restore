@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { DSH_HOME as DSH_HOME_DIR } from './lib/paths.mjs'
 /**
  * market-watch.mjs — 社区插件市场的审核进度提醒（2026-12-05）
  *
@@ -59,7 +60,7 @@ function prList(items) {
 function radarCheck() {
   // 2026-12-07：开关统一到插件的配置文件，market-watch 只读它的 marketWatch 字段，
   // 不再自己决定报不报 —— 设置页里关掉，这里就静默。
-  const cfgFile = join(process.env.DSH_HOME || join(process.env.USERPROFILE || process.env.HOME || '', '.dsh'), 'dsh-market-radar.json')
+  const cfgFile = join(DSH_HOME_DIR, 'dsh-market-radar.json')
   try {
     const cfg = JSON.parse(readFileSync(cfgFile, 'utf8'))
     // 开关关掉就静默

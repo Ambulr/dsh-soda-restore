@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { WORK } from './lib/paths.mjs'
 /**
  * 记忆日志 —— 每次改记忆 / 人格文件后追加一行。
  *
@@ -24,7 +25,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const WORKSPACE = (process.env.SODA_WORK || process.cwd())
+const WORKSPACE = WORK
 const LOG = path.join(WORKSPACE, '记忆', 'MEMORY-LOG.md')
 const ARCHIVE_DIR = path.join(WORKSPACE, '记忆', 'MEMORY-LOG-archive')
 

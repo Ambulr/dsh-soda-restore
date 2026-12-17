@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { WORK as WORK_ROOT } from './lib/paths.mjs'
 /**
  * inject-budget.mjs — 每轮注入字数观测（2026-12-17）
  *
@@ -19,7 +20,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const WORK = process.env.SODA_WORK || process.cwd()
+const WORK = WORK_ROOT
 const LOG = join(HERE, '..', '注入字数.log')
 const WARN = 18000
 const CEILING = 20000

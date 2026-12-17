@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { WORK as WORK_ROOT } from './lib/paths.mjs'
 /**
  * selfcheck.mjs — 自检总入口（2026-11-11）
  *
@@ -18,7 +19,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const WORK = (process.env.SODA_WORK || process.cwd())
+const WORK = WORK_ROOT
 const NODE = process.execPath
 const FAST = process.argv.includes('--fast')
 const FULL = process.argv.includes('--full')   // 2026-12-07：语法检查改成增量，--full 强制全量

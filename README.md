@@ -82,6 +82,10 @@ These scripts were originally written for one specific workspace; when they were
 - [dsh-soda-download-radar](https://github.com/Ambulr/dsh-soda-download-radar) — a download radar for DSH
 - [dsh-soda-todo-nag](https://github.com/Ambulr/dsh-soda-todo-nag) — a todo-discipline guard for DSH
 
+## Paths
+
+All scripts resolve paths through `scripts/lib/paths.mjs`: `SODA_WORK` (workspace root, default current directory), `DSH_HOME` (default `~/.dsh`), `SODA_ARCHIVE` (default `<DSH_HOME>/session-archive`), `DSH_PROFILE_DIR` (default `<DSH_HOME>/profiles/desktop`). Nothing is hard-coded to a drive letter.
+
 ## License
 
 MIT

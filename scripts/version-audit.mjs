@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { WORK as WORK_ROOT } from './lib/paths.mjs'
 /**
  * version-audit.mjs — 作品版本对账（2026-11-30）
  *
@@ -17,7 +18,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
-const WORK = (process.env.SODA_WORK || process.cwd())
+const WORK = WORK_ROOT
 const JSON_OUT = process.argv.includes('--json')
 
 const ledgerPath = `${WORK}\\项目\\作品台账.md`

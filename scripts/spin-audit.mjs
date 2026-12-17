@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { SESSION_LIVE_ROOT, ARCHIVE as ARCHIVE_ROOT } from './lib/paths.mjs'
 /**
  * spin-audit.mjs — 空转体检（2026-12-07）
  *
@@ -42,9 +43,8 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const STATE_FILE = path.resolve(HERE, '..', '.spin-audit.json')
-const LIVE_ROOT = path.join(os.homedir(), '.dsh', 'sessions')
-// 归档库默认指本地；发布版用户设 SODA_ARCHIVE，不设就只扫 live。
-const ARCHIVE_ROOT = process.env.SODA_ARCHIVE || 'Z:\\dsh-home\\session-archive'
+const LIVE_ROOT = SESSION_LIVE_ROOT
+// 归档库：SODA_ARCHIVE 或 <DSH_HOME>/session-archive（lib/paths.mjs）
 
 const args = process.argv.slice(2)
 const ALL = args.includes('--all')

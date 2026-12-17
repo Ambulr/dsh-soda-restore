@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { WORK as WORK_ROOT, PROFILE_DIR, SESSION_LIVE_ROOT, ARCHIVE as ARCHIVE_ROOT, USER_HOME } from './lib/paths.mjs'
 /**
  * 记忆文件体检 —— 我的 markdown 记忆（README.md / AGENTS.md）的静态审计。
  *
@@ -33,7 +34,7 @@ import { readKeep, isKept } from './archive-keep.mjs'
 import { RESERVE as DECAY_R, T0 as DECAY_T0, TK as DECAY_TK } from './lib/decay.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const WORK = (process.env.SODA_WORK || process.cwd()) // 工作区根（2026-11-27 目录重构后不再按脚本层级推导）
+const WORK = WORK_ROOT // 统一口径（lib/paths.mjs）
 const DEFAULTS = [
   resolve(WORK, 'AGENTS.md'),
   resolve(WORK, '记忆', 'MEMORY.md'),
@@ -285,7 +286,7 @@ function checkSectionSize(file, lines) {
  *   - 反向也查：文档说已经删掉的东西，如果又出现了 = 有人在装回来，文档记忆就错了。
  *   - 容差写明白。体积涨 10% 是正常增长，不是漂移。
  */
-const PROFILE_PKG = 'Z:/dsh-home/_moved/dsh/profiles/desktop/package.json'
+const PROFILE_PKG = join(PROFILE_DIR, 'package.json').replace(/\\/g, '/')
 
 function readJson(p) {
   try { return JSON.parse(readFileSync(p, 'utf8')) } catch { return null }
@@ -331,7 +332,7 @@ const DRIFTS = [
     id: 'junction',
     claim: '三处目录联接完好（.dsh / uv cache / .local）',
     actual: () => {
-      const home = process.env.USERPROFILE || process.env.HOME || 'C:/Users/Public'
+      const home = USER_HOME || process.env.HOME || 'C:/Users/Public'
       const list = [
         join(home, '.dsh'),
         join(process.env.LOCALAPPDATA ?? '', 'uv', 'cache'),
@@ -801,8 +802,8 @@ else if (process.env.AUDIT_VERBOSE) console.log('\n全部通过')
 // 用户要求（2026-11-04）：每次跑体检时看一眼时间，超过一两天就归档没归档的会话、
 // 并提醒整理记忆库。不依赖常驻定时器 —— 体检本来就跑得勤，拿它当触发点最省。
 const HOUSE_STATE = resolve(HERE, '..', '.housekeeping.json')
-const SESS_WS = join(process.env.USERPROFILE ?? '', '.dsh', 'sessions', '--Z-work--')
-const ARCH_WS = 'Z:/dsh-home/session-archive/--Z-work--'
+const SESS_WS = join(SESSION_LIVE_ROOT, '--Z-work--')
+const ARCH_WS = join(ARCHIVE_ROOT, '--Z-work--')
 const ARCHIVE_TTL = 48 * 3600e3 // 48 小时做一次归档
 const TIDY_TTL = 3 * 24 * 3600e3 // 3 天没提交就提醒整理（2026-11-04 用户从 7 天改短）
 // 2026-11-14 主人发现「前几天会话不见了」，根因就是这里原来是 2 小时：

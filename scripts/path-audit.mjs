@@ -1,3 +1,4 @@
+import { WORK } from './lib/paths.mjs'
 // path-audit.mjs — 扫工作区代码文件里写死的 Z: 绝对路径，报出「父目录都不存在」的那些
 //
 // 由来（2026-11-29）：2026-11-27 把 `项目/` 重构成 `已成型/在研/其他` 之后，
@@ -23,7 +24,7 @@ if (rootIdx >= 0) {
   ROOT = args[rootIdx + 1];
   if (!ROOT || ROOT.startsWith('--')) { console.error('用法: node path-audit.mjs [--root <目录>] [--all]'); process.exit(2); }
 } else {
-  ROOT = args.find((a) => !a.startsWith('--')) || process.env.SODA_WORK || process.cwd();
+  ROOT = args.find((a) => !a.startsWith('--')) || WORK;
 }
 if (!fs.existsSync(ROOT) || !fs.statSync(ROOT).isDirectory()) {
   console.error(`❌ 目录不存在或不是目录：${ROOT}`);

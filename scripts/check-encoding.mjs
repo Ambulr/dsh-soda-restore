@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { WORK } from './lib/paths.mjs'
 /**
  * check-encoding.mjs — 脚本文件的编码体检
  *
@@ -20,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 // 2026-12-17：--root 缺值 / 目录不存在时直接报错，不再「扫 0 个 ✅」
-let ROOT = process.env.SODA_WORK || process.cwd()
+let ROOT = WORK
 if (process.argv.includes('--root')) {
   const i = process.argv.indexOf('--root')
   ROOT = process.argv[i + 1]

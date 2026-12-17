@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { WORK as WORK_ROOT } from './lib/paths.mjs'
 /**
  * publish-audit.mjs — 发布仓版本对账（2026-12-07）
  *
@@ -17,7 +18,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 
-const WORK = process.env.SODA_WORK || process.cwd()
+const WORK = WORK_ROOT
 const PUBLISH = process.env.SODA_PUBLISH || 'Z:\\publish'
 const JSON_OUT = process.argv.includes('--json')
 

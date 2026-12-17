@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { ARCHIVE as ARCHIVE_ROOT, PROJ_CACHE, SESSION_LIVE_ROOT } from './lib/paths.mjs'
 /**
  * 会话归档库 —— 把不常用的会话搬出 `sessions`，保持工作区清爽。
  *
@@ -28,9 +29,9 @@ import { readSummary, autoSummarize } from './session-summary.mjs'
 import { KEEP_FILE, readKeep, writeKeep, isKept } from './archive-keep.mjs'
 import { fileURLToPath } from 'node:url'
 
-const LIB = 'Z:/dsh-home/session-archive'
-const SESSIONS = join(process.env.USERPROFILE ?? '', '.dsh', 'sessions')
-const PROJCACHE = join(process.env.USERPROFILE ?? '', '.dsh', 'storages', 'session_projcache', 'sessions')
+const LIB = ARCHIVE_ROOT
+const SESSIONS = SESSION_LIVE_ROOT
+const PROJCACHE = PROJ_CACHE
 const WS = '--Z-work--'
 // 恢复命令里写自己的真实路径：脚本搬家后清单里的话依然能用。
 const SELF = fileURLToPath(import.meta.url)

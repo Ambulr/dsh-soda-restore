@@ -1,3 +1,4 @@
+import { DSH_HOME } from './lib/paths.mjs'
 /**
  * 归档白名单 —— 列在里面的会话永远不搬走。
  *
@@ -13,7 +14,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-export const KEEP_FILE = join(process.env.USERPROFILE ?? '', '.dsh', 'session-archive-keep.json')
+export const KEEP_FILE = join(DSH_HOME, 'session-archive-keep.json')
 
 export function readKeep() {
   try {

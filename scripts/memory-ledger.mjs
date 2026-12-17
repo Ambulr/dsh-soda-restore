@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { WORK as WORK_ROOT } from './lib/paths.mjs'
 /**
  * memory-ledger.mjs — 记忆正文指纹账本（2026-12-17）
  *
@@ -48,7 +49,7 @@ import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 
 const SELF = fileURLToPath(import.meta.url)
-const ROOT = process.env.MEMORY_LEDGER_ROOT || process.env.SODA_WORK || process.cwd()
+const ROOT = process.env.MEMORY_LEDGER_ROOT || WORK_ROOT
 const MEM_DIR = join(ROOT, '记忆')
 const LEDGER = join(MEM_DIR, '记忆账本.jsonl')
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { ARCHIVE as ARCHIVE_ROOT, PROJ_CACHE, SESSION_LIVE_ROOT } from './lib/paths.mjs'
 /**
  * 会话总结命名（2026-11-25 主人要求）
  *
@@ -23,11 +24,11 @@ import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } fr
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const SESSIONS = join(process.env.USERPROFILE ?? '', '.dsh', 'sessions', '--Z-work--')
-export const ARCHIVE = 'Z:/dsh-home/session-archive/--Z-work--'
-const SESSIONS_LIB = join(process.env.USERPROFILE ?? '', '.dsh', 'sessions')
-const ARCHIVE_LIB = 'Z:/dsh-home/session-archive'
-const PROJCACHE = join(process.env.USERPROFILE ?? '', '.dsh', 'storages', 'session_projcache', 'sessions')
+export const SESSIONS = join(SESSION_LIVE_ROOT, '--Z-work--')
+export const ARCHIVE = join(ARCHIVE_ROOT, '--Z-work--')
+const SESSIONS_LIB = SESSION_LIVE_ROOT
+const ARCHIVE_LIB = ARCHIVE_ROOT
+const PROJCACHE = PROJ_CACHE
 
 /** 列出 base 下所有工作区目录（--Z-work-- / --Z-dsh-home-qq-public-workspace-- …） */
 function workspaceRoots(base) {
