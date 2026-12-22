@@ -81,11 +81,26 @@ function storeDir(store) {
  * `已成型/browser/`（_edit_*.mjs、_boot.mjs），每次重传都把 browser 的「最近更新」顶到当天。
  * 它们是一次性工具、不是作品内容；已挪去 `在研/拆件人/scripts/upload/`，
  * 这里排掉历史残留，否则移动提交（删除）还会再触达一次。
+ *
+ * ⚠️ 也排除 `scripts/kg.js`（2026-12-12 加）：kg.js 是观星台的图谱数据，拆件人每出一章版本号就变，
+ * 就得去改 kg.js 里那一行 —— 于是 dsh-restore 的「最近更新」被小说写作顶到当天、台账被迫跟着 bump
+ * （12-11 一天两次：1.16.0 → 1.16.1 → 1.16.2）。它是数据不是内容，排除后只有真改 dsh-restore 代码才动日期。
+ *
+ * ⚠️ 2026-12-23 加 DATA_EXCLUDES（1.24.1）：tieba-ops 的 12-21/12-22 营业轮次只写了
+ * GROWTH.md / logs/ / 语料/ / 临时/，被下一个会话的全局 wrap-up（8f15f2a0）一并扫进 git 后，
+ * 该目录的 git 日期变成 12-23，而代码版本还是 0.9.0、台账 12-20 —— 被误报「git 比台账新」。
+ * 这些是营业运行产物不是作品内容；tieba 的「最近更新」只认代码 / 配置 / 文档 / 测试的提交。
  */
+const DATA_EXCLUDES = {
+  '项目/在研/tieba': ['GROWTH.md', 'logs', '语料', '临时'],
+}
+
 function lastCommit(dir) {
   const p = dir.replace(/\\/g, '/')
+  const rel = p.replace(WORK.replace(/\\/g, '/').replace(/\/+$/, '') + '/', '')
+  const extra = (DATA_EXCLUDES[rel] || []).map((x) => ':(exclude)' + p + '/' + x)
   try {
-    return execFileSync('git', ['log', '-1', '--format=%ad', '--date=short', '--', p, ':(exclude)' + p + '/作品卡.md', ':(exclude,glob)' + p + '/_*.mjs'], {
+    return execFileSync('git', ['log', '-1', '--format=%ad', '--date=short', '--', p, ':(exclude)' + p + '/作品卡.md', ':(exclude,glob)' + p + '/_*.mjs', ':(exclude)' + p + '/scripts/kg.js', ...extra], {
       cwd: WORK, encoding: 'utf8',
     }).trim()
   } catch {

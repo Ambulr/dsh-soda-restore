@@ -27,10 +27,19 @@ const QUIET = process.argv.includes('--quiet')
 
 const steps = [
   { name: '记忆文件体检', script: 'memory-audit.mjs', fast: true },
-  // 2026-12-17 加：记忆正文指纹账本（借小曦 memory-ledger 思路）+ 自测 + 注入字数观测
+  // 2026-12-17 加：记忆正文指纹账本（借小曦 memory-ledger 思路）。
+  // 改了 AGENTS.md / 记忆/*.md 要 accept --reason，不然这里红（changed / lost 退出 1）；新文件只提醒。
   { name: '记忆正文账本', script: 'memory-ledger.mjs', args: ['verify'], fast: true },
+  // 2026-12-17 加：账本自测（临时目录 13 项，不碰真账本）。检查器自己得能被相信。
   { name: '记忆账本自测', script: 'memory-ledger.mjs', args: ['selftest'], fast: true },
+  // 2026-12-17 加：每轮注入字数观测（AGENTS.md 是每轮注入，记忆原料按需读）；写 注入字数.log，恒退出 0。
   { name: '注入字数', script: 'inject-budget.mjs', fast: true },
+  // 2026-12-17 加：补丁重放验收（从 .bak 重放到临时副本跟线上逐字节 diff）、
+  // 备份恢复演练（30 天内跑过就跳过）、只读评估采集（写 eval/ 一天一份）、QQ 作用域核对。
+  { name: '补丁重放', script: 'patch-audit.mjs', fast: true },
+  { name: '备份演练', script: 'backup-drill.mjs', fast: true },
+  { name: '评估采集', script: 'eval-collect.mjs', fast: true },
+  { name: 'QQ 作用域', script: '../../dsh-qq-public-preset/verify-scope.mjs', fast: true },
   { name: '脚本编码', script: 'check-encoding.mjs', fast: true },
   { name: '脚本语法', builtin: 'syntax', fast: true },
   // 2026-11-29 加：11-27 搬目录之后，代码里写死的旧路径在两天内连爆三处
@@ -42,12 +51,16 @@ const steps = [
   // 2026-12-07 加：发布仓版本落后。dsh-soda-restore 停在 1.5.1、作品已经 1.7.2 两周没人发现；
   // 判据：台账里带 github.com/Ambulr/<repo> 的行 → Z:\publish\<repo> 读版本，不一致就报。
   { name: '发布仓对账', script: 'publish-audit.mjs', fast: true },
+  // 2026-12-07 加：检查器自己还活着没 —— 造坏文件断言「该报的确实报了」（12 条，2.2 秒）。
+  // 之前只在「动过体检脚本」时手动跑，等于指望人记得；它比大多数检查还便宜，直接每轮跑。
+  { name: '检查器自检', script: 'verify-checks.mjs', fast: true, exclusive: true },
   // 2026-12-05 加：社区插件市场的 PR 审核进度。主人要求「会话开始检测时间超过 6 小时查一下」，
   // 选了挂进开工机制这条路 —— 不新增定时任务，靠每轮开工的 selfcheck 提醒。
   // 恒退出 0，只在超 6 小时时打印 ⏰ 行，不阻塞。
   { name: '市场关注', script: 'market-watch.mjs', fast: true },
-  // 2026-12-07 加：空转体检。扫最近 1 天的会话，报「执行。」刷屏 / 长 Sleep；
-  // 恒退出 0，报过的轮次不重复吵（状态在 `.spin-audit.json`）。
+  // 2026-12-07 加：空转体检。`session-5b2b8cb9` 那场空转 2 小时（259 步 / 803 次「执行。」）
+  // 是主人自己看见才叫停的；这个检查让下次能提前报出来。只扫最近 1 天、恒退出 0，
+  // 已报过的轮次不重复吵（状态在 `.spin-audit.json`）。
   { name: '空转体检', script: 'spin-audit.mjs', fast: true },
   { name: '口癖扫描', script: 'scan-slop.mjs', args: ['--dist'], fast: false },
 ]
@@ -123,7 +136,7 @@ async function execOne(s, i) {
 // 分三轮：
 //   A 只读检查并行（memory-audit / 编码 / 路径 / 版本 / 发布仓 / 市场 / 口癖）
 //   B 语法（增量，内部起子进程；放在 A 之后，避免和 A 抢 CPU）
-//   C 会改文件的检查放最后 —— 造坏文件再还原的那种，不能和只读检查并发，
+//   C verify-checks **独占** —— 它会真的把 memory-audit.mjs 改成坏版本再还原，
 //     跟别的检查同时跑会让它们读到变异文件（假数据），所以必须最后单独跑
 const indexed = steps.map((s, i) => ({ s, i }))
 const readonly = indexed.filter((x) => !x.s.exclusive && x.s.builtin !== 'syntax')

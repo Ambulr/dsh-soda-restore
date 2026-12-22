@@ -85,3 +85,12 @@ dsh plugin --profile <profile> add dsh-soda-restore
 ## License
 
 MIT
+
+
+## 1.23–1.25 改了什么（2026-12-17 → 12-23）
+
+- **`session-summary.mjs`**：摘要四态 —— 手写 ✅ / 自动稿 ✎（带 `autoSource:`，不催手写、可被手写覆盖）/ 空占位 ⚠️ / 没写 ⬜；`--list` 全根按四态计数，`--pending` 只列要补的占位/没写，自动稿另列。
+- **`memory-audit.mjs`**：归档闸门 —— 到期会话没有有效总结时**不搬、也不再补占位**，写进 `~/.dsh/archive-pending.json` 队列；手写与带 `autoSource:` 的自动稿照常归档。
+- **`version-audit.mjs`**：可排除可选搭配作品的营业运行数据（不把运行日志当内容更新）。
+
+> 脚本默认沿用作者自己的目录约定（`Z:\work`、`~/.dsh`），换机器请按自己的路径调整环境变量或顶部常量。

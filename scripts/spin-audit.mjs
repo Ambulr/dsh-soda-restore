@@ -44,7 +44,8 @@ import { fileURLToPath } from 'node:url'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const STATE_FILE = path.resolve(HERE, '..', '.spin-audit.json')
 const LIVE_ROOT = SESSION_LIVE_ROOT
-// 归档库：SODA_ARCHIVE 或 <DSH_HOME>/session-archive（lib/paths.mjs）
+// 归档库默认指本地；发布版用户设 SODA_ARCHIVE，不设就只扫 live。
+// ARCHIVE_ROOT 来自 lib/paths.mjs
 
 const args = process.argv.slice(2)
 const ALL = args.includes('--all')

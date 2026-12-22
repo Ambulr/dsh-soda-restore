@@ -107,6 +107,7 @@ export function readSummary(dir, name) {
     const csM = t.match(/^checksum:\s*([0-9a-f]{8})$/m)
     const atM = t.match(/^summarizedAt:\s*(.+)$/m)
     const hwM = t.match(/^handwritten:\s*(yes|no)$/m)
+    const srcM = t.match(/^autoSource:\s*(.+)$/m)
     if (!titleM || !csM) return { ok: false, auto: false }
     const title = titleM[1].trim()
     const ok = csM[1] === checksum(name, title)
@@ -116,6 +117,8 @@ export function readSummary(dir, name) {
     return {
       ok,
       auto: ok && auto,
+      // 2026-12-23：自动稿（模型/回填写的）带来源标记；只有 auto 没 autoSource 的是空占位
+      autoSource: srcM ? srcM[1].trim() : '',
       title,
       summarizedAt: atM ? atM[1].trim() : '',
       raw: t,
@@ -125,21 +128,19 @@ export function readSummary(dir, name) {
   }
 }
 
-export function writeSummary(dir, name, title, body, { handwritten = true } = {}) {
+export function writeSummary(dir, name, title, body, { handwritten = true, autoSource = '' } = {}) {
   // 2026-12-17：标题里的换行会让 `^#\s+(.+)$` 只取到首行，checksum 对不上
   const safeTitle = String(title ?? '').replace(/[\r\n]+/g, ' ').trim()
-  const text = [
+  const lines = [
     '# ' + safeTitle,
     'checksum: ' + checksum(name, safeTitle),
     'handwritten: ' + (handwritten ? 'yes' : 'no'),
     'summarizedAt: ' + new Date().toISOString(),
     'session: ' + name,
-    '',
-    '## 总结',
-    '',
-    (body || '').trim(),
-    '',
-  ].join('\n')
+  ]
+  if (autoSource && !handwritten) lines.push('autoSource: ' + String(autoSource).replace(/[\r\n]+/g, ' ').trim())
+  lines.push('', '## 总结', '', (body || '').trim(), '')
+  const text = lines.join('\n')
   writeFileSync(join(dir, MARKER), text, 'utf8')
   // 手写命名时顺手把侧栏显示的标题也改掉 —— SUMMARY.md 只给归档用，
   // 侧栏读的是 projcache 的 title（2026-11-25 主人问「真的做了吗」才补上这步）
@@ -185,6 +186,22 @@ function shortId(name) {
   return name.replace(/^session-/, '').slice(0, 8)
 }
 
+/**
+ * 总结的四种状态（2026-12-23）：
+ *   handwritten 手写（✅）
+ *   draft       自动稿：handwritten:no + autoSource + 有正文（✎，有内容，可被手写覆盖，不催）
+ *   placeholder 空占位：handwritten:no 但没有 autoSource，或正文是「自动补的命名」兜底（⚠️，待补）
+ *   none        没写 / checksum 不过（⬜，待补）
+ */
+export function summaryKind(s) {
+  if (!s || !s.ok) return 'none'
+  if (!s.auto) return 'handwritten'
+  const body = String(s.raw || '').split(/^##\s*总结\s*$/m)[1] || ''
+  const b = body.trim()
+  const empty = !b || /自动补的命名/.test(b)
+  return s.autoSource && !empty ? 'draft' : 'placeholder'
+}
+
 function findByName(prefix) {
   const roots = [...workspaceRoots(SESSIONS_LIB), ...workspaceRoots(ARCHIVE_LIB)]
   const hits = []
@@ -202,47 +219,50 @@ function runCli() {
   const cmd = argv[0]
 
   if (cmd === '--list' || cmd === undefined) {
-    console.log('会话总结状态（活会话）：')
-    let done = 0
-    let auto = 0
-    let todo = 0
+    console.log('会话总结状态（活会话，全部工作区根）：')
+    const cnt = { handwritten: 0, draft: 0, placeholder: 0, none: 0 }
     for (const wsRoot of workspaceRoots(SESSIONS_LIB)) {
       for (const s of listSessionDirs(wsRoot)) {
       const r = readSummary(s.dir, s.name)
       const at = indexCreatedAt(s.name)
       const t = at ? at.toLocaleString('zh-CN') : '?'
       const id = s.name.replace(/^session-/, '').slice(0, 8)
-      if (r.ok && !r.auto) {
-        done++
-        console.log(`  ✅ ${id}  ${t}  ${r.title}`)
-      } else if (r.ok && r.auto) {
-        auto++
-        console.log(`  ⚠️ ${id}  ${t}  ${r.title}（自动补的，待手写）`)
-      } else {
-        todo++
-        console.log(`  ⬜ ${id}  ${t}  ${indexTitle(s.name) || '(无索引)'}`)
-      }
+      const k = summaryKind(r)
+      cnt[k]++
+      if (k === 'handwritten') console.log(`  ✅ ${id}  ${t}  ${r.title}`)
+      else if (k === 'draft') console.log(`  ✎ ${id}  ${t}  ${r.title}（自动稿·${r.autoSource}，可被手写覆盖）`)
+      else if (k === 'placeholder') console.log(`  ⚠️ ${id}  ${t}  ${r.title}（空占位，待补）`)
+      else console.log(`  ⬜ ${id}  ${t}  ${indexTitle(s.name) || '(无索引)'}`)
       }
     }
-    console.log(`\n手写 ${done} 场 / 自动补 ${auto} 场（待手写）/ 没标记 ${todo} 场`)
+    console.log(`\n手写 ${cnt.handwritten} 场 / 自动稿 ${cnt.draft} 场 / 空占位 ${cnt.placeholder} 场 / 没写 ${cnt.none} 场`)
     return
   }
 
   // 2026-11-25 加：归档时兜底补的那些空壳，靠这条命令找回来手写
   if (cmd === '--pending') {
-    console.log('自动补的总结（还没手写）—— 活会话 + 归档库：')
-    let n = 0
+    console.log('还没手写、需要补的（空占位 / 没写）—— 活会话 + 归档库（全部根）：')
+    let need = 0
+    const drafts = []
     for (const root of [...workspaceRoots(SESSIONS_LIB), ...workspaceRoots(ARCHIVE_LIB)]) {
       const isArchive = root.startsWith(ARCHIVE_LIB.replace(/\//g, '\\')) || root.replace(/\//g, '\\').toLowerCase().startsWith(ARCHIVE_LIB.replace(/\//g, '\\').toLowerCase())
       for (const s of listSessionDirs(root)) {
         const r = readSummary(s.dir, s.name)
-        if (!r.ok || !r.auto) continue
-        n++
+        const k = summaryKind(r)
+        if (k === 'handwritten') continue
         const where = isArchive ? '归档' : '活'
-        console.log(`  ⚠️ ${where}  ${s.name.replace(/^session-/, '').slice(0, 8)}  ${r.title}`)
+        const id = s.name.replace(/^session-/, '').slice(0, 8)
+        if (k === 'draft') { drafts.push(`  ✎ ${where}  ${id}  ${r.title}（自动稿·${r.autoSource}）`); continue }
+        need++
+        if (k === 'placeholder') console.log(`  ⚠️ ${where}  ${id}  ${r.title}（空占位）`)
+        else console.log(`  ⬜ ${where}  ${id}  ${indexTitle(s.name) || '(无索引标题)'}（没写）`)
       }
     }
-    console.log(`\n共 ${n} 场待手写`)
+    if (drafts.length) {
+      console.log(`\n自动稿（有内容，不催手写、可被手写覆盖）${drafts.length} 场：`)
+      for (const d of drafts) console.log(d)
+    }
+    console.log(`\n共 ${need} 场待补`)
     return
   }
 

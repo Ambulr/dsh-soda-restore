@@ -4,7 +4,7 @@ import { WORK as WORK_ROOT } from './lib/paths.mjs'
  * publish-audit.mjs — 发布仓版本对账（2026-12-07）
  *
  * 由头：主人问「restore 和 memory-seed 的 GitHub 要不要跟市场做关联」，
- * 一查发现发布仓停在 1.5.1，工作区里已经 1.7.2 ——
+ * 一查发现 `Z:\publish\dsh-soda-restore` 停在 1.5.1，作品已经 1.7.2 ——
  * 两个大版本的改动没推上去，而观星台、台账、version-audit 都看不出来（它们只管本地）。
  *
  * 判据：台账里「发布状态」带 `github.com/Ambulr/<repo>` 的行 → 对 `Z:\publish\<repo>` 读版本：

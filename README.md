@@ -89,3 +89,12 @@ All scripts resolve paths through `scripts/lib/paths.mjs`: `SODA_WORK` (workspac
 ## License
 
 MIT
+
+
+## What changed in 1.23–1.25 (2026-12-17 → 12-23)
+
+- **`session-summary.mjs`** — summaries now have four states: handwritten ✅ / auto draft ✎ (marked `autoSource:`, not nagged, can be overwritten by handwriting) / placeholder ⚠️ / missing ⬜. `--list` counts them per workspace root; `--pending` lists only placeholder/missing, auto drafts separately.
+- **`memory-audit.mjs`** — archive gate: an expired session is **not** archived (and no longer filled with a placeholder) when it has no valid summary; it is listed in `~/.dsh/archive-pending.json` instead. Handwritten summaries and auto drafts with `autoSource:` still archive.
+- **`version-audit.mjs`** — runtime business data of optionally-integrated sibling projects can be excluded from the "last commit date" check.
+
+> These scripts default to the author's own layout (`Z:\work`, `~/.dsh`). Point environment variables / edit the top constants at your own workspace.

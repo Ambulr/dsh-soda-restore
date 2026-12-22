@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { WORK as WORK_ROOT, PROFILE_DIR, SESSION_LIVE_ROOT, ARCHIVE as ARCHIVE_ROOT, USER_HOME } from './lib/paths.mjs'
+import { WORK as WORK_ROOT, PROFILE_DIR, SESSION_LIVE_ROOT, ARCHIVE as ARCHIVE_ROOT, USER_HOME, DSH_HOME } from './lib/paths.mjs'
 /**
  * 记忆文件体检 —— 我的 markdown 记忆（README.md / AGENTS.md）的静态审计。
  *
@@ -28,7 +28,7 @@ import { spawnSync } from 'node:child_process'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 // 2026-11-25 主人要求：归档前查「总结命名」标记，已命名的不再等 7 天
-import { readSummary, autoSummarize, lastPromptMs } from './session-summary.mjs'
+import { readSummary, autoSummarize, lastPromptMs, summaryKind } from './session-summary.mjs'
 import { readKeep, isKept } from './archive-keep.mjs'
 // 2026-11-25 晚：遗忘曲线的参数只认 lib/decay.mjs 这一份，文档里写的数字要跟它对上
 import { RESERVE as DECAY_R, T0 as DECAY_T0, TK as DECAY_TK } from './lib/decay.mjs'
@@ -141,10 +141,10 @@ function checkStaleMarks(file, lines) {
 
 // ---------------------------------------------------------------- 路径存在性
 // 认不出的跳过：通配符、占位符、环境变量展开后的片段。
-// 2026-12-17：支持正斜杠写法（Z:/work/...）
+// 2026-12-17：支持正斜杠写法（Z:/work/...）—— 原来只认反斜杠，文档里大量正斜杠写法漏检
 const PATH_RE = /`([A-Za-z]:[\\/][^`\r\n]+)`/g
 const UNRESOLVABLE = /[{}\[\]*]|\.\.\.|%[A-Za-z_]+%|\$[A-Za-z_]/
-const HIST_CONTEXT = /(已删除|已移除|已失效|已卸载|仅存历史|曾经|原来|旧路径|遗留|备份|别放|不要再|不存在|已清|已迁|迁入|迁走|恢复前|删掉|建议|比如到)/
+const HIST_CONTEXT = /(已删除|已移除|已失效|已卸载|仅存历史|曾经|原来|原本|旧路径|旧盘符|旧盘|遗留|备份|别放|不要再|不存在|已清|已迁|迁入|迁走|恢复前|删掉|建议|比如到)/
 // 小节标题本身声明「历史」时，整节继承 —— 这比逐行判断准得多：
 // 「## 八、Hindsight 记忆插件〔已彻底删除，仅存历史〕」下面全是在讲删掉的东西，
 // 那里的路径本来就不该存在，报「盘上不存在」是纯噪音。
@@ -224,6 +224,7 @@ function checkPaths(file, lines) {
     PATH_RE.lastIndex = 0
     while ((m = PATH_RE.exec(ln)) !== null) {
       const p = m[1].trim()
+      if (/^[Gg]:[\\/]/.test(p)) continue // 旧盘符路径（G:）算历史，不再当盘符缺失
       if (UNRESOLVABLE.test(p)) continue
       if (!seen.has(p)) seen.set(p, [])
       seen.get(p).push(i + 1)
@@ -370,7 +371,7 @@ const DRIFTS = [
  */
 const AGENTS_CEILING = 20000
 const AGENTS_TARGET = 16000
-/** 提醒线（2026-11-12 加，2026-11-27 从 15000 提到 18000）：超了不报错，但要先问「新加的是人格，还是台账」。提醒线只负责问，**不硬压回线内**——别一超就砍。 */
+/** 提醒线（2026-11-12 加，2026-11-27 从 15000 提到 18000；2026-12-17 主人说「以后都你看着做」）：超了不报错，自己看是人格还是台账，是台账就外移；**不硬压回线内**——别一超就砍。 */
 const AGENTS_WARN = 18000
 
 function checkCeiling(file, len) {
@@ -668,9 +669,14 @@ const ROOT_WHITELIST = new Set([
   '个人文档', '临时', '备份', '记忆', '运维', '项目',
   // 2026-11-27：绿色工具库（7-Zip / FFmpeg / smartmontools）。已进 AGENTS 目录表。
   '工具',
+  // 2026-12-18：dsh-image-gen 第三方生图插件的输出目录（saveToWorkspace 默认把它建在工作区根）
+  'dsh-image-gen',
   // 2026-11-26：凭证目录（B 站/抖音 cookies）。必须放根、必须在 .gitignore 里，
   // 因为它要显眼到「不会顺手拷走」，塞进 项目/ 反而容易被当成普通素材复制出去。
   '.secrets',
+  // 2026-12-07：视觉模型路由插件的运行目录（artifacts + .vision-run-* 临时帧），插件自己建在根上，
+  // 不是我放的 —— 加白名单，同时在 .gitignore 里挡掉。
+  '.dsh-vision-router',
   // 2026-11-27：登录态统一入口（4 个浏览器 profile 的 junction，不是数据本体）。
   // 放根是为了「一处看全」，真数据在 项目/已成型/browser 与 fanqie-dl；台账见 记忆/登录态台账.md。
   '.profiles',
@@ -822,7 +828,7 @@ function readState() {
 }
 function saveState(o) {
   try {
-    // 2026-12-17：非原子写改成 tmp + rename
+    // 2026-12-17：非原子写改成 tmp + rename（坏文件会让例行维护重跑/状态错乱）
     const tmp = HOUSE_STATE + '.tmp-' + process.pid
     writeFileSync(tmp, JSON.stringify(o, null, 2) + '\n', 'utf8')
     renameSync(tmp, HOUSE_STATE)
@@ -831,18 +837,22 @@ function saveState(o) {
   }
 }
 
+/** 待收尾队列（2026-12-23 闸门）：到期但没有手写/自动稿的会话不搬、不补占位，写这里交给摘要 worker / 人工 */
+const PENDING_FILE = join(DSH_HOME, 'archive-pending.json')
+
 function archiveStaleSessions(now) {
-  if (!existsSync(SESS_WS)) return { moved: [], skipped: 0, autoNamed: [] }
+  if (!existsSync(SESS_WS)) return { moved: [], skipped: 0, autoNamed: [], pending: [] }
   const archived = existsSync(ARCH_WS) ? new Set(readdirSync(ARCH_WS)) : new Set()
   const moved = []
   const autoNamed = []
+  const pending = []
   let skipped = 0
   let skippedWhite = 0
   let skippedActive = 0
   const keep = readKeep()
   for (const name of readdirSync(SESS_WS)) {
     if (archived.has(name)) continue
-    // 白名单里的会话永远不搬（手动 archive 同口径）
+    // 2026-12-13 主人要求：白名单里的会话永远不搬（手动 archive 同口径）
     if (isKept(name, keep)) {
       skipped++
       skippedWhite++
@@ -875,19 +885,15 @@ function archiveStaleSessions(now) {
       skippedActive++
       continue
     }
-    // 归档前必须有总结命名。没有就先补一个占位 —— 但**必须留下痕迹**：
-    // 2026-11-25 主人问「归档前做命名整理检查了吗」，才发现之前这里是静默补的，
-    // 4 场空壳被当成「已完成」搬进归档库，回头没人知道它们没真总结。
-    if (!sum.ok) {
-      try {
-        autoSummarize(dir, name)
-        autoNamed.push(name.replace(/^session-/, '').slice(0, 8))
-      } catch {
-        // 2026-12-17：SUMMARY.md 校验不过 → 不覆盖、不归档
-        skipped++
-        skippedActive++
-        continue
-      }
+    // 2026-12-23 闸门（主人：「把补个占位再搬改成没手写总结就不搬、点名待收尾，做成后台批量收尾」）：
+    // 到期但没有「手写」或「带 autoSource 有内容的自动稿」→ 不补占位、不搬，进 archive-pending.json，
+    // 由摘要 worker / 主会话补完再搬。旧的 autoSummarize 兜底不再在归档路径上调用。
+    const kind = summaryKind(sum)
+    if (kind === 'none' || kind === 'placeholder') {
+      const sid = name.replace(/^session-/, '').slice(0, 8)
+      pending.push({ name, id: sid, title: sum.title || '', kind, ageHours: Math.round((now - lastActive) / 3600e3) })
+      skipped++
+      continue
     }
     const dst = join(ARCH_WS, name)
     if (existsSync(dst)) continue
@@ -905,7 +911,11 @@ function archiveStaleSessions(now) {
     spawnSync(process.execPath, [resolve(HERE, 'session-archive.mjs'), 'index'], { stdio: 'ignore' })
     spawnSync(process.execPath, [resolve(HERE, 'session-archive.mjs'), 'list'], { stdio: 'ignore' })
   }
-  return { moved, skipped, skippedWhite, skippedActive, autoNamed }
+  // 队列每次例行维护重写：补完的自动消失
+  try {
+    writeFileSync(PENDING_FILE, JSON.stringify({ updatedAt: new Date(now).toISOString(), note: '到期但无有效总结（手写或带 autoSource 的自动稿）——不搬，待补', items: pending }, null, 2) + '\n', 'utf8')
+  } catch {}
+  return { moved, skipped, skippedWhite, skippedActive, autoNamed, pending }
 }
 
 function gitLastCommitMs() {
@@ -919,11 +929,12 @@ function housekeeping(force) {
   const st = readState()
   const lines = []
 
-  // 2026-12-17 修：lastArchiveAt 非法（NaN）时原来 !last 与 now-last>TTL 都为 false，归档永久跳过
+  // 2026-12-17 修：lastArchiveAt 非法（NaN）时原来 !last 与 now-last>TTL 都为 false，
+  // 例行归档会永久跳过。改成 Number.isFinite 校验，无效当 0 处理。
   const parsedLast = st.lastArchiveAt ? new Date(st.lastArchiveAt).getTime() : 0
   const last = Number.isFinite(parsedLast) ? parsedLast : 0
   if (force || !last || now - last > ARCHIVE_TTL) {
-    const { moved, skipped, skippedWhite, skippedActive, autoNamed } = archiveStaleSessions(now)
+    const { moved, skipped, skippedWhite, skippedActive, autoNamed, pending } = archiveStaleSessions(now)
     st.lastArchiveAt = new Date(now).toISOString()
     saveState(st)
     if (moved.length) lines.push(`📦 归档 ${moved.length} 场：${moved.join(', ')}`)
@@ -934,6 +945,9 @@ function housekeeping(force) {
         `✎ ${autoNamed.length} 场归档前没有手写总结，自动补了占位：${autoNamed.join(', ')}`,
         `   回头补：node 项目/已成型/dsh-restore/scripts/session-summary.mjs <前缀> "命名" "总结"（用 --pending 查还有哪些）`,
       )
+    }
+    if (pending && pending.length) {
+      lines.push(`⏳ ${pending.length} 场到期但没收尾（不搬，已写 ~/.dsh/archive-pending.json，待摘要 worker / 手写补）：${pending.map((x) => x.id).join(', ')}`)
     }
   } else if (process.env.AUDIT_VERBOSE) {
     lines.push(`📦 会话归档：${((now - last) / 3600e3).toFixed(1)} 小时前刚做过`)

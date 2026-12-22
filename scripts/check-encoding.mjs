@@ -77,6 +77,7 @@ for (const p of scanned) {
     }
   } else {
     // .cmd / .bat
+    // 2026-12-17：带 chcp 65001 的 UTF-8 批处理本就合法，不误拦
     if (strictUtf8 && !/chcp\s+65001/i.test(text)) {
       problems.push({ p, rel, why: '含中文的 .cmd/.bat 是 UTF-8（cmd.exe 按 936 读会乱码）→ 转 GBK，或确认加了 chcp 65001', fixable: false })
     }

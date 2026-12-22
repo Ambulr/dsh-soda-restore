@@ -30,11 +30,10 @@ if (!fs.existsSync(ROOT) || !fs.statSync(ROOT).isDirectory()) {
   console.error(`❌ 目录不存在或不是目录：${ROOT}`);
   process.exit(2);
 }
-// 工作区里的绝对路径判定：ROOT 转成转义正则；别的盘、别的工作区不归这次检查管
-const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const EXTS = /\.(mjs|js|cjs|ps1|py)$/;
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\const EXTS = /\.(mjs|js|cjs|ps1|py)$/;');
 const rootRe = new RegExp('^' + escRe(ROOT) + '[\\\\/]', 'i');
 const tempPrefix = (ROOT + path.sep + '临时' + path.sep).toLowerCase();
-const EXTS = /\.(mjs|js|cjs|ps1|py)$/;
 // 这些目录里的东西要么是第三方、要么是运行时产物、要么是历史快照，扫了全是噪音
 // 2026-11-29 首跑超时 2 分钟：fanqie-dl 自带 .git + 上千文件，备份/ 844 个文件，
 // wechat-reader 底下还有 606 MB 解密数据 —— 全跳掉之后几秒就完了。
@@ -59,9 +58,8 @@ function walk(dir, out = []) {
   return out;
 }
 
-// 盘符开头的绝对路径：任意盘（C: / D: / Z: …），1~2 个斜杠或反斜杠再接路径字符（含中文）。
-// 不跨引号/空白/括号。
-const RE = /[A-Za-z]:[\\/]{1,2}[A-Za-z0-9_.\-\\/\u4e00-\u9fa5]+/g;
+// Z: 后面跟 1~2 个斜杠或反斜杠，再接路径字符（含中文）。不跨引号/空白/括号。
+const RE = /Z:[\\/]{1,2}[A-Za-z0-9_.\-\\/\u4e00-\u9fa5]+/g;
 
 const files = walk(ROOT);
 if (!files.length) {
@@ -81,18 +79,18 @@ for (const f of files) {
   const lines = src.split(/\r?\n/);
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
-    if (!/[A-Za-z]:/.test(line)) continue;
+    if (!line.includes('Z:')) continue;
     RE.lastIndex = 0;
     let m;
     while ((m = RE.exec(line))) {
       // 把源码里的双反斜杠压成单反斜杠，正斜杠统一成反斜杠
-      const raw = m[0].replace(/[\\/]{1,2}/g, '\\');
-      if (!/^[A-Za-z]:\\/.test(raw) || raw.length < 8) continue;
-      // 只关心工作区里的路径（ROOT 以外的不归这次检查管）
+      const raw = m[0].replace(/[\\/]{1,2}/g, '\\').replace(/^Z:\\/, 'Z:\\');
+      if (!raw.startsWith('Z:\\') || raw.length < 8) continue;
+      // 只关心 Z:\work 下的（别的盘不归我管）
       if (!rootRe.test(raw)) continue;
       // `临时/` 下的路径不报：那里本来随时会被清空，数据目录没了是常态不是 bug。
       // 真要在那个目录写东西的脚本，应该自己 mkdir（毕设那四个就是这么处理的梗）。
-      if (raw.toLowerCase().startsWith(tempPrefix)) continue;
+      if (tempPrefix && raw.toLowerCase().startsWith(tempPrefix)) continue;
       const parent = path.dirname(raw);
       if (!fs.existsSync(parent)) {
         broken.push({ file: path.relative(ROOT, f), line: i + 1, p: raw, parent });
