@@ -38,7 +38,7 @@ const WORK = WORK_ROOT // 统一口径（lib/paths.mjs）
 const DEFAULTS = [
   resolve(WORK, 'AGENTS.md'),
   resolve(WORK, '记忆', 'MEMORY.md'),
-  resolve(WORK, '项目', '已成型', 'dsh-restore', 'README.md'),
+  resolve(WORK, '代码', 'dsh-restore', 'README.md'),
   resolve(WORK, '记忆', 'CANDIDATES.md'),
   resolve(WORK, '记忆', 'MEMORY-LOG.md'),
   resolve(WORK, '记忆', '口癖清单.md'),
@@ -496,7 +496,7 @@ function checkGrowthGate() {
  * 只认「README(.md) 第 中文数字 节」，认不出的跳过（不猜）。
  */
 function checkSectionRefs() {
-  const readme = resolve(WORK, '项目', '已成型', 'dsh-restore', 'README.md')
+  const readme = resolve(WORK, '代码', 'dsh-restore', 'README.md')
   if (!existsSync(readme)) return
   const heads = new Set()
   for (const ln of readFileSync(readme, 'utf8').split(/\r?\n/)) {
@@ -594,8 +594,8 @@ const DOC_ANCHORS = [
   { id: 'active-guard', doc: '记忆/记忆维护.md', re: /(\d+) 小时保护线/, code: () => ACTIVE_GUARD / 3600e3, what: '保护线（小时）' },
   { id: 'tidy-ttl', doc: '记忆/记忆维护.md', re: /超 (\d+) 天没提交/, code: () => TIDY_TTL / 86400e3, what: '整理提醒（天）' },
   { id: 'board', what: '观星台·文件上限 / 总上限', code: () => AGENTS_CEILING, sites: [
-    { doc: '项目/已成型/dsh-restore/scripts/build-board.mjs', re: /\bceiling:\s*(\d+)/ },
-    { doc: '项目/已成型/dsh-restore/scripts/build-board.mjs', re: /agentsCeiling:\s*(\d+)/ },
+    { doc: '代码/dsh-restore/scripts/build-board.mjs', re: /\bceiling:\s*(\d+)/ },
+    { doc: '代码/dsh-restore/scripts/build-board.mjs', re: /agentsCeiling:\s*(\d+)/ },
   ] },
   // 2026-11-25 晚加：遗忘曲线参数（今天一天漂了三次，全靠肉眼抓）
   { id: 'decay-T0', what: '衰减 T 基数', code: () => DECAY_T0, sites: [
@@ -666,7 +666,9 @@ function checkTension() {
  */
 const ROOT_WHITELIST = new Set([
   'AGENTS.md', 'README.md', '.git', '.gitattributes', '.gitignore',
-  '个人文档', '临时', '备份', '记忆', '运维', '项目',
+  // 2026-12-26：工作区按形态全面重组（C）后的根目录：内容区五块 + 台账在根
+  '插件', '代码', '作品', '素材', '作品台账.md',
+  '个人文档', '临时', '备份', '记忆', '运维',
   // 2026-11-27：绿色工具库（7-Zip / FFmpeg / smartmontools）。已进 AGENTS 目录表。
   '工具',
   // 2026-12-18：dsh-image-gen 第三方生图插件的输出目录（saveToWorkspace 默认把它建在工作区根）
@@ -678,7 +680,7 @@ const ROOT_WHITELIST = new Set([
   // 不是我放的 —— 加白名单，同时在 .gitignore 里挡掉。
   '.dsh-vision-router',
   // 2026-11-27：登录态统一入口（4 个浏览器 profile 的 junction，不是数据本体）。
-  // 放根是为了「一处看全」，真数据在 项目/已成型/browser 与 fanqie-dl；台账见 记忆/登录态台账.md。
+  // 放根是为了「一处看全」，真数据在 代码/browser 与 fanqie-dl；台账见 记忆/登录态台账.md。
   '.profiles',
 ])
 
@@ -687,7 +689,7 @@ function checkRootLayout() {
   try { names = readdirSync(WORK) } catch { return }
   const extra = names.filter((n) => !ROOT_WHITELIST.has(n))
   if (extra.length) {
-    warn('布局', '根目录', 0, `出现约定外的条目：${extra.join(' / ')} —— 根只留 AGENTS/README/git + 分类目录；新东西进 项目/ 或 临时/（白名单在 memory-audit.mjs 的 ROOT_WHITELIST）`)
+    warn('布局', '根目录', 0, `出现约定外的条目：${extra.join(' / ')} —— 根只留 AGENTS/README/台账/git + 形态分类目录（插件 代码 作品 素材 个人文档 记忆 工具 运维 备份 临时）；新东西按形态进分类目录或 临时/（白名单在 memory-audit.mjs 的 ROOT_WHITELIST）`)
   } else if (process.env.AUDIT_VERBOSE) {
     console.log(`  ✅ [布局] 根目录 ${names.length} 项，都在约定内`)
   }
@@ -710,8 +712,8 @@ function checkRootLayout() {
  */
 const REACHABILITY = [
   { id: '候选闸门', file: '记忆/CANDIDATES.md', section: /^##\s*待验证/m, rows: /^\|\s*`/m, what: '「## 待验证」下的表格行' },
-  { id: '成长闸门', file: '项目/已成型/douyin/GROWTH.md', section: /^##\s*主题计数/m, rows: /^\|\s*\S.*\d+\s*\/\s*\d+/m, what: '「## 主题计数」下的「N / M」行' },
-  { id: '章节指针', file: '项目/已成型/dsh-restore/README.md', section: /^##\s+[一二三四五六七八九十]+、/m, what: 'README 的「第 X 节」编号标题' },
+  { id: '成长闸门', file: '代码/douyin/GROWTH.md', section: /^##\s*主题计数/m, rows: /^\|\s*\S.*\d+\s*\/\s*\d+/m, what: '「## 主题计数」下的「N / M」行' },
+  { id: '章节指针', file: '代码/dsh-restore/README.md', section: /^##\s+[一二三四五六七八九十]+、/m, what: 'README 的「第 X 节」编号标题' },
 ]
 
 function checkReachability() {
@@ -943,7 +945,7 @@ function housekeeping(force) {
     if (autoNamed.length) {
       lines.push(
         `✎ ${autoNamed.length} 场归档前没有手写总结，自动补了占位：${autoNamed.join(', ')}`,
-        `   回头补：node 项目/已成型/dsh-restore/scripts/session-summary.mjs <前缀> "命名" "总结"（用 --pending 查还有哪些）`,
+        `   回头补：node 代码/dsh-restore/scripts/session-summary.mjs <前缀> "命名" "总结"（用 --pending 查还有哪些）`,
       )
     }
     if (pending && pending.length) {

@@ -13,8 +13,8 @@ import { WORK } from './lib/paths.mjs'
  *   纯 ASCII 的文件不管编码，PS/CMD 都能读。
  *
  * 用法：
- *   node 项目/已成型/dsh-restore/scripts/check-encoding.mjs          # 查整个工作区
- *   node 项目/已成型/dsh-restore/scripts/check-encoding.mjs --fix    # 能给 .ps1 补 BOM 的直接补
+ *   node 代码/dsh-restore/scripts/check-encoding.mjs          # 查整个工作区
+ *   node 代码/dsh-restore/scripts/check-encoding.mjs --fix    # 能给 .ps1 补 BOM 的直接补
  * 退出码：0 = 通过，1 = 有需要修的文件
  */
 import fs from 'node:fs'

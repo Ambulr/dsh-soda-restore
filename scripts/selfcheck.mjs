@@ -8,9 +8,9 @@ import { WORK as WORK_ROOT } from './lib/paths.mjs'
  * 但我不该记住要跑几个，所以给一个命令跑全套、汇总一段结论。
  *
  * 用法：
- *   node 项目/已成型/dsh-restore/scripts/selfcheck.mjs          # 全套（含口癖扫描，要解压会话，慢几秒）
- *   node 项目/已成型/dsh-restore/scripts/selfcheck.mjs --fast   # 快速（跳过口癖），pre-commit 用这个
- *   node 项目/已成型/dsh-restore/scripts/selfcheck.mjs --quiet  # 只报失败项
+ *   node 代码/dsh-restore/scripts/selfcheck.mjs          # 全套（含口癖扫描，要解压会话，慢几秒）
+ *   node 代码/dsh-restore/scripts/selfcheck.mjs --fast   # 快速（跳过口癖），pre-commit 用这个
+ *   node 代码/dsh-restore/scripts/selfcheck.mjs --quiet  # 只报失败项
  * 退出码：0 = 全过，1 = 有需要看的
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -39,7 +39,7 @@ const steps = [
   { name: '补丁重放', script: 'patch-audit.mjs', fast: true },
   { name: '备份演练', script: 'backup-drill.mjs', fast: true },
   { name: '评估采集', script: 'eval-collect.mjs', fast: true },
-  { name: 'QQ 作用域', script: '../../dsh-qq-public-preset/verify-scope.mjs', fast: true },
+  { name: 'QQ 作用域', script: '../../../插件/在用/dsh-qq-public-preset/verify-scope.mjs', fast: true },
   { name: '脚本编码', script: 'check-encoding.mjs', fast: true },
   { name: '脚本语法', builtin: 'syntax', fast: true },
   // 2026-11-29 加：11-27 搬目录之后，代码里写死的旧路径在两天内连爆三处
@@ -90,7 +90,7 @@ function run(cmd, args) {
 const SYNTAX_CACHE = join(HERE, '..', '.syntax-cache.json')
 function syntaxCheck() {
   const bad = []
-  const roots = ['项目', '运维', '临时']
+  const roots = ['插件', '代码', '作品', '个人文档', '运维', '临时']
   const skip = /node_modules|\\profile|\\profile-ling|\.git|观星台/
   let cache = {}
   if (!FULL && existsSync(SYNTAX_CACHE)) {

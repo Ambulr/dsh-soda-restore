@@ -31,13 +31,17 @@ if (!fs.existsSync(ROOT) || !fs.statSync(ROOT).isDirectory()) {
   process.exit(2);
 }
 const EXTS = /\.(mjs|js|cjs|ps1|py)$/;
-const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\const EXTS = /\.(mjs|js|cjs|ps1|py)$/;');
+// 2026-12-26 全量自检 v2.0：这行原来被一次批量替换写坏成 `'\\const EXTS = …'`，
+// rootRe 从此匹配不上任何路径 → 永远「0 条 ✅」（自 12-18 起假绿）。改回正确的转义替换。
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const rootRe = new RegExp('^' + escRe(ROOT) + '[\\\\/]', 'i');
 const tempPrefix = (ROOT + path.sep + '临时' + path.sep).toLowerCase();
 // 这些目录里的东西要么是第三方、要么是运行时产物、要么是历史快照，扫了全是噪音
 // 2026-11-29 首跑超时 2 分钟：fanqie-dl 自带 .git + 上千文件，备份/ 844 个文件，
 // wechat-reader 底下还有 606 MB 解密数据 —— 全跳掉之后几秒就完了。
-const SKIP_DIR = /^(node_modules|\.git|shots|media|profile|profile-ling|_moved|publish|工具|备份|_backup|fanqie-dl|\.venv|venv|dist|build|__pycache__)$/;
+// 2026-12-26：wechat-reader 加进来 —— 整目录被 .gitignore 排除的隐私归档作品，里面 4 个一次性 py 还写着旧盘符路径，
+// 不会再跑、也不该为它改隐私成品；其余真断的（毕设 / 拆件人）照报。
+const SKIP_DIR = /^(node_modules|\.git|shots|media|profile|profile-ling|_moved|publish|工具|备份|_backup|fanqie-dl|wechat-reader|\.venv|venv|dist|build|__pycache__)$/;
 
 function walk(dir, out = []) {
   let ents;
@@ -59,7 +63,10 @@ function walk(dir, out = []) {
 }
 
 // Z: 后面跟 1~2 个斜杠或反斜杠，再接路径字符（含中文）。不跨引号/空白/括号。
-const RE = /Z:[\\/]{1,2}[A-Za-z0-9_.\-\\/\u4e00-\u9fa5]+/g;
+// 2026-12-26：字符集加 `%` 并做 URL 解码 —— 毕设 13 个采集脚本的 import 是
+// `file:///` 加 URL 编码的旧项目目录（%E9%A1%B9%E7%9B%AE = 「项目」），旧正则只认到 % 前就断了，一直漏。
+// （这里不写完整字面路径，免得本文件自己的注释被扫成断路径。）
+const RE = /Z:[\\/]{1,2}[A-Za-z0-9_.\-\\/\u4e00-\u9fa5%]+/g;
 
 const files = walk(ROOT);
 if (!files.length) {
@@ -83,8 +90,11 @@ for (const f of files) {
     RE.lastIndex = 0;
     let m;
     while ((m = RE.exec(line))) {
-      // 把源码里的双反斜杠压成单反斜杠，正斜杠统一成反斜杠
-      const raw = m[0].replace(/[\\/]{1,2}/g, '\\').replace(/^Z:\\/, 'Z:\\');
+      let s = m[0];
+      if (s.includes('%')) { try { s = decodeURIComponent(s); } catch { /* 截断的百分号串：按原文继续 */ } }
+      // 把源码里的双反斜杠压成单反斜杠，正斜杠统一成反斜杠；小写 z: 也认（2026-12-26）
+      let raw = s.replace(/[\\/]{1,2}/g, '\\');
+      if (/^z:\\/i.test(raw)) raw = 'Z:' + raw.slice(2);
       if (!raw.startsWith('Z:\\') || raw.length < 8) continue;
       // 只关心 Z:\work 下的（别的盘不归我管）
       if (!rootRe.test(raw)) continue;

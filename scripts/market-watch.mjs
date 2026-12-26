@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { DSH_HOME as DSH_HOME_DIR } from './lib/paths.mjs'
+import { DSH_HOME as DSH_HOME_DIR, WORK as WORK_ROOT } from './lib/paths.mjs'
 /**
  * market-watch.mjs — 社区插件市场的审核进度提醒（2026-12-05）
  *
@@ -7,13 +7,13 @@ import { DSH_HOME as DSH_HOME_DIR } from './lib/paths.mjs'
  * 他选了 A：挂进现有开工机制（selfcheck 每轮开工都跑），不新增定时任务。
  *
  * 用法：
- *   node 项目/已成型/dsh-restore/scripts/market-watch.mjs            # 该不该去看（超 6h 打 ⏰ 提醒）
- *   node 项目/已成型/dsh-restore/scripts/market-watch.mjs --query    # 拉一遍 GitHub 上的真实状态
- *   node 项目/已成型/dsh-restore/scripts/market-watch.mjs --stamp    # 看过了，把时间戳更新到现在
- *   node 项目/已成型/dsh-restore/scripts/market-watch.mjs --add 21283 awesome-dsh-plugin/awesome-dsh-plugin "Ambulr/dsh-soda-todo-nag"
- *   node 项目/已成型/dsh-restore/scripts/market-watch.mjs --remove 21283
+ *   node 代码/dsh-restore/scripts/market-watch.mjs            # 该不该去看（超 6h 打 ⏰ 提醒）
+ *   node 代码/dsh-restore/scripts/market-watch.mjs --query    # 拉一遍 GitHub 上的真实状态
+ *   node 代码/dsh-restore/scripts/market-watch.mjs --stamp    # 看过了，把时间戳更新到现在
+ *   node 代码/dsh-restore/scripts/market-watch.mjs --add 21283 awesome-dsh-plugin/awesome-dsh-plugin "Ambulr/dsh-soda-todo-nag"
+ *   node 代码/dsh-restore/scripts/market-watch.mjs --remove 21283
  *
- * 状态文件：项目/已成型/dsh-restore/.market-watch.json
+ * 状态文件：代码/dsh-restore/.market-watch.json
  * 退出码恒为 0 —— 这条只负责提醒，不阻塞 selfcheck。
  */
 import { execFileSync } from 'node:child_process'
@@ -54,7 +54,7 @@ function prList(items) {
  * 2026-12-07：市场雷达（Cloudflare Worker + 本地落盘）这一层。
  *
  * 分工：Worker 在云上每 10 分钟筛一次 PR/CI，radar-pull.mjs 每小时把结果落成
- * `项目/已成型\\dsh-market-radar/状态.json`；这里每轮开工读它 —— 有变化就喊一声，
+ * `插件/在用/dsh-market-radar/状态.json`；这里每轮开工读它 —— 有变化就喊一声，
  * 超过 60 分钟没拉就先顺手拉一次（wrangler 3–5 秒，只在到点时跑）。
  */
 function radarCheck() {
@@ -70,7 +70,7 @@ function radarCheck() {
     if (cfg && cfg.source === 'local') return
   } catch { /* 没有配置文件：按默认，不碰云端那条线 */ return }
 
-  const dir = join(HERE, '..', '..', '..', '在研', 'dsh-market-radar')
+  const dir = join(WORK_ROOT, '插件', '在用', 'dsh-market-radar')
   const file = join(dir, '状态.json')
   const pull = join(dir, 'scripts', 'radar-pull.mjs')
   if (!existsSync(file)) return
@@ -241,7 +241,7 @@ if (args.includes('--stamp')) {
   const h = hoursSince(state.lastCheckedAt)
   if (h >= state.everyHours) {
     console.log(
-      '⏰ [市场关注] 距上次检查 %s：%d 个 PR 待看（%s）→ node 项目/已成型/dsh-restore/scripts/market-watch.mjs --query，看完 --stamp',
+      '⏰ [市场关注] 距上次检查 %s：%d 个 PR 待看（%s）→ node 代码/dsh-restore/scripts/market-watch.mjs --query，看完 --stamp',
       h === Infinity ? '从未查过' : h.toFixed(1) + 'h',
       state.items.length,
       prList(state.items),

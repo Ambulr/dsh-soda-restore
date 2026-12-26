@@ -22,7 +22,7 @@ const WORK = WORK_ROOT
 const PUBLISH = process.env.SODA_PUBLISH || 'Z:\\publish'
 const JSON_OUT = process.argv.includes('--json')
 
-const ledgerPath = `${WORK}\\项目\\作品台账.md`
+const ledgerPath = `${WORK}\\作品台账.md`
 if (!existsSync(ledgerPath)) {
   console.log('❌ 找不到作品台账：' + ledgerPath)
   process.exit(1)
@@ -31,16 +31,34 @@ if (!existsSync(ledgerPath)) {
 const norm = (s) => (s || '').replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '').trim()
 
 // 台账：作品名 / 版本 / 发布状态（含 GitHub 地址）
+// 2026-12-26（v2.0 全量自检）：重组后台账加了「状态」列，原来写死的 c[2]（版本）/ c[4]（发布状态）
+// 错位成「形态」/「最近更新」→ 一个 GitHub 链接都认不出，报「✅ 0 个已发布仓库：全部一致」。
+// 现在按表头列名定位；另加解析兜底：台账里明明有 Ambulr 链接却认不出任何仓库 → 报红。
+const ledgerText = readFileSync(ledgerPath, 'utf8')
 const rows = []
-for (const line of readFileSync(ledgerPath, 'utf8').split(/\r?\n/)) {
+let cols = null
+for (const line of ledgerText.split(/\r?\n/)) {
   if (!line.trim().startsWith('|')) continue
   const c = line.split('|').slice(1, -1).map((s) => s.trim())
-  if (c.length < 5) continue
-  if (c[0] === '作品' || /^:?-{3,}/.test(c[0])) continue
+  if (c[0] === '作品') {
+    const vi = c.findIndex((h) => /^版本/.test(h))
+    const pi = c.findIndex((h) => /^发布/.test(h))
+    cols = vi >= 0 && pi >= 0 ? { v: vi, p: pi } : null
+    continue
+  }
+  if (c.length < 5 || /^:?-{3,}/.test(c[0])) continue
+  if (!cols || c.length <= Math.max(cols.v, cols.p)) continue
   const name = c[0].replace(/\*\*/g, '').trim()
-  const m = c[4].match(/github\.com\/Ambulr\/([A-Za-z0-9._-]+)/)
+  // 2026-12-26：memory-seed 的发布链接写在「存放」列（`→ [soda-memory-seed](…)`）不在「发布状态」列，
+  // 旧口径一直漏它（14 个而不是 15 个）。发布状态列没有再退回整行找 Ambulr 链接。
+  const m = (c[cols.p] || '').match(/github\.com\/Ambulr\/([A-Za-z0-9._-]+)/) || line.match(/github\.com\/Ambulr\/([A-Za-z0-9._-]+)/)
   if (!m) continue
-  rows.push({ name, version: c[2], repo: m[1] })
+  rows.push({ name, version: c[cols.v], repo: m[1] })
+}
+const ambLinkCount = (ledgerText.match(/github\.com\/Ambulr\/[A-Za-z0-9._-]+/g) || []).length
+if (rows.length === 0 && ambLinkCount > 0) {
+  console.log(`❌ 发布仓对账解析失败：台账里有 ${ambLinkCount} 处 github.com/Ambulr 链接，按表头却一个发布仓都没认出来（表头或列序又变了？）`)
+  process.exit(1)
 }
 
 /** 读发布仓里的版本号：package.json → CHANGELOG.md → README */

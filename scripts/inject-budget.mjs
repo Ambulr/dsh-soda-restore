@@ -8,7 +8,7 @@ import { WORK as WORK_ROOT } from './lib/paths.mjs'
  * `记忆/*.md` 是原料层、按需读，不自动注入 —— 这里分开记，别把原料层算进每轮预算。
  *
  * 做法：读 AGENTS.md（字符 / 行 / 字节）与 记忆/*.md（文件数 / 字符），
- * 打印一行并往 `项目/已成型/dsh-restore/注入字数.log` 追加一条（最多留 500 条）。
+ * 打印一行并往 `代码/dsh-restore/注入字数.log` 追加一条（最多留 500 条）。
  * 提醒线 18,000 / 硬顶 20,000 跟 memory-audit 同口径；超线只在这行写出来，不单独报错
  * （硬闸在 memory-audit 的 ceiling，检重复了反而吵）。
  *

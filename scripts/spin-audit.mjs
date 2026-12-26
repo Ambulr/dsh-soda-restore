@@ -27,7 +27,7 @@ import { SESSION_LIVE_ROOT, ARCHIVE as ARCHIVE_ROOT } from './lib/paths.mjs'
  * 该轮出现过的唯一版本号个数（靠发补丁版本填时间的信号）。
  *
  * 用法：
- *   node 项目/已成型/dsh-restore/scripts/spin-audit.mjs          # 最近 1 天，只报新发现
+ *   node 代码/dsh-restore/scripts/spin-audit.mjs          # 最近 1 天，只报新发现
  *   node .../spin-audit.mjs --days 3                             # 最近 3 天
  *   node .../spin-audit.mjs --all                                # 全量（含归档库），不节流
  *   node .../spin-audit.mjs --json                               # 输出 JSON
